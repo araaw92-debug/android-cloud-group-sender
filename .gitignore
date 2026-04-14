@@ -4,7 +4,15 @@ vultr_details/
 # Local editor/workspace files
 .vscode/
 .kiro/
+.idea/
+*.iml
 
 # Common OS noise
 Thumbs.db
 .DS_Store
+
+# Dependency and build outputs
+**/.dart_tool/
+**/.flutter-plugins-dependencies
+**/build/
+**/node_modules/
