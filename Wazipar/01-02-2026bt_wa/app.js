@@ -1,0 +1,1388 @@
+/**
+ * WazMod - WhatsApp Automation Platform
+ * Main application entry point that defines API routes for WhatsApp instance management
+ * Compatible with Baileys v6.7.21 (@whiskeysockets/baileys)
+ */
+
+// Import required modules and configurations
+const config = require("./config.js");           // Application configuration (database, ports, etc.)
+const Common = require("./waziper/common.js");   // Common utility functions (database operations, helpers)
+const WAZIPER = require("./waziper/waziper.js"); // Core WhatsApp integration module
+const express = require('express');              // Express framework for routing
+const path = require('path');                    // Node.js path utilities
+
+/**
+ * Static file serving configuration
+ * Serves uploaded files (images, videos, documents) from the 'files' directory
+ * This allows media files to be accessed via HTTP for WhatsApp message sending
+ */
+WAZIPER.app.use('/files', express.static(path.join(__dirname, 'files')));
+
+/**
+ * GET /instance
+ * Retrieves information about a specific WhatsApp instance
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token for authorization
+ * @param {string} instance_id - Unique identifier for the WhatsApp instance
+ *
+ * Returns: Instance information including connection status, user details, and avatar
+ *
+ * This endpoint is used to check if an instance is connected and retrieve its current state
+ */
+WAZIPER.app.get('/instance', WAZIPER.cors, async (req, res) => {
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+
+    // Validate access and retrieve instance information
+    await WAZIPER.instance(access_token, instance_id,  res, async (client) => {
+        await WAZIPER.get_info(instance_id, res);
+    });
+});
+
+/**
+ * GET /session/health
+ * Check session health status
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token (optional for basic check)
+ * @param {string} instance_id - WhatsApp instance identifier
+ *
+ * Returns: Session health status including:
+ * - healthy: boolean indicating if session is ready
+ * - reason: explanation of health status
+ * - user: WhatsApp user name (if authenticated)
+ * - wsState: WebSocket connection state (if connected)
+ *
+ * This endpoint allows external processes to check session health
+ * without needing direct access to the sessions object in memory
+ */
+WAZIPER.app.get('/session/health', WAZIPER.cors, async (req, res) => {
+    const { access_token, instance_id } = req.query;
+
+    // Validate instance_id is provided
+    if (!instance_id) {
+        return res.json({
+            status: 'error',
+            message: 'instance_id parameter is required'
+        });
+    }
+
+    // Optional: Validate access token if provided
+    if (access_token) {
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({
+                status: 'error',
+                message: 'Invalid access token'
+            });
+        }
+
+        // Verify instance belongs to team
+        const session = await Common.db_get("sp_whatsapp_sessions", [
+            { instance_id: instance_id },
+            { team_id: team.id }
+        ]);
+        if (!session) {
+            return res.json({
+                status: 'error',
+                message: 'Instance not found or does not belong to this team'
+            });
+        }
+    }
+
+    // Check session health
+    const health = await WAZIPER.check_session_health(instance_id);
+
+    return res.json({
+        status: 'success',
+        instance_id: instance_id,
+        health: health
+    });
+});
+
+/**
+ * GET /get_qrcode
+ * Generates and returns a QR code for WhatsApp authentication
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token
+ * @param {string} instance_id - WhatsApp instance identifier
+ * @param {string} reset - Optional: Set to 'true' or '1' to force new session creation
+ *
+ * Returns: Base64 encoded QR code image that can be scanned with WhatsApp mobile app
+ *
+ * This is the primary method for connecting a WhatsApp account to the platform.
+ * The QR code must be scanned within the timeout period (default: 40 seconds)
+ * Compatible with Baileys 6.7.21 QR code generation
+ *
+ * FIX: Added reset parameter to allow forcing new session creation when instance
+ * already exists but needs to reconnect (e.g., after logout or connection loss)
+ */
+WAZIPER.app.get('/get_qrcode', WAZIPER.cors, async (req, res) => {
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+    var reset = req.query.reset === 'true' || req.query.reset === '1';
+
+    await WAZIPER.instance(access_token, instance_id, res, async (client) => {
+        await WAZIPER.get_qrcode(instance_id, res);
+    }, reset);
+});
+
+/**
+ * GET /get_paircode
+ * Generates a pairing code for WhatsApp authentication (alternative to QR code)
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token
+ * @param {string} instance_id - WhatsApp instance identifier
+ * @param {string} phone - Phone number to pair (without + or special characters)
+ *
+ * Returns: 8-digit pairing code formatted as XXXX-XXXX
+ *
+ * This method allows connecting without scanning a QR code by entering a pairing code
+ * in the WhatsApp mobile app. Requires Baileys 6.7.21+ with requestPairingCode support
+ */
+WAZIPER.app.get('/get_paircode', WAZIPER.cors, async (req, res) => {
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+
+    await WAZIPER.instance(access_token, instance_id, res, async (client) => {
+        await WAZIPER.get_pairing(instance_id, req, res);
+    });
+});
+
+/**
+ * GET /get_groups
+ * Retrieves all WhatsApp groups that the instance is a member of
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token
+ * @param {string} instance_id - WhatsApp instance identifier
+ *
+ * Returns: Array of group objects with id, name, size, description, and participants
+ *
+ * Groups are cached in memory and updated when new messages are received from groups
+ */
+WAZIPER.app.get('/get_groups', WAZIPER.cors, async (req, res) => {
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+
+    await WAZIPER.instance(access_token, instance_id,  res, async (client) => {
+        await WAZIPER.get_groups(instance_id, res);
+    });
+});
+
+/**
+ * GET /logout
+ * Logs out a WhatsApp instance and removes all session data
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token (not currently validated)
+ * @param {string} instance_id - WhatsApp instance identifier to logout
+ *
+ * This will:
+ * - Close the WebSocket connection
+ * - Delete session files from disk
+ * - Remove instance from memory
+ * - Update database status to disconnected
+ *
+ * The instance will need to be re-authenticated with QR code or pairing code
+ */
+WAZIPER.app.get('/logout', WAZIPER.cors, async (req, res) => {
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+    WAZIPER.logout(instance_id, res);
+});
+
+/**
+ * POST /send_message
+ * Sends a WhatsApp message through the bulk messaging queue system
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token
+ * @param {string} instance_id - WhatsApp instance identifier
+ * @param {string} type - Message type (1=text, 2=image, 3=video, 4=audio, 5=document)
+ *
+ * Body Parameters:
+ * @param {string} chat_id - Recipient WhatsApp ID (phone@s.whatsapp.net or groupid@g.us)
+ * @param {string} caption - Message text or media caption
+ * @param {string} media_url - URL of media file (for non-text messages)
+ * @param {string} filename - Filename for document messages
+ * @param {number} template - Template type for buttons/lists (0=none, 1=buttons, 2=list)
+ *
+ * This endpoint queues messages for sending and handles retries on failure
+ * Compatible with Baileys 6.7.21 message sending methods
+ */
+WAZIPER.app.post('/send_message', WAZIPER.cors, async (req, res) => {
+    console.log(`📨 POST /send_message - access_token: ${req.query.access_token?.substring(0, 10)}..., instance_id: ${req.query.instance_id}`);
+
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+
+    await WAZIPER.instance(access_token, instance_id, res, async (client) => {
+        WAZIPER.send_message(instance_id, access_token, req, res);
+    });
+});
+
+/**
+ * POST /direct_send_message
+ * Sends a WhatsApp message directly without queue processing
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token
+ * @param {string} instance_id - WhatsApp instance identifier
+ * @param {string} type - Message type (1=text, 2=image, 3=video, 4=audio, 5=document)
+ *
+ * Body Parameters:
+ * @param {string} chat_id - Recipient WhatsApp ID
+ * @param {string} caption - Message text or media caption
+ * @param {string} media_url - URL of media file
+ * @param {string} filename - Filename for documents
+ * @param {number} template - Template type
+ *
+ * This bypasses the queue system for immediate message delivery
+ * Use for time-sensitive messages or single sends
+ */
+WAZIPER.app.post('/direct_send_message', WAZIPER.cors, async (req, res) => {
+    console.log(`📨 POST /direct_send_message - access_token: ${req.query.access_token?.substring(0, 10)}..., instance_id: ${req.query.instance_id}`);
+
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+
+    await WAZIPER.instance(access_token, instance_id, res, async (client) => {
+        WAZIPER.single_send_message(instance_id, access_token, req, res);
+    });
+});
+
+/**
+ * POST /send_template
+ * Sends a WhatsApp Business API template message (for official API accounts only)
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token
+ * @param {string} instance_id - WhatsApp Business API instance identifier
+ *
+ * Body Parameters:
+ * @param {string} chat_id - Recipient phone number
+ * @param {string} template_name - Approved template name from Meta Business Manager
+ * @param {string} language_code - Template language code (e.g., 'en', 'pt_BR')
+ * @param {array} components - Template components (header, body, buttons with parameters)
+ *
+ * This endpoint is only for WhatsApp Business API (Cloud API) accounts
+ * Templates must be pre-approved by Meta before use
+ * Not applicable for regular WhatsApp Web connections via Baileys
+ */
+WAZIPER.app.post('/send_template', WAZIPER.cors, async (req, res) => {
+    console.log(`📨 POST /send_template - access_token: ${req.query.access_token?.substring(0, 10)}..., instance_id: ${req.query.instance_id}`);
+
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+
+    await WAZIPER.instance(access_token, instance_id,  res, async (client) => {
+        WAZIPER.send_cloud_template(instance_id, access_token, req, res);
+    });
+});
+
+/**
+ * GET /reset
+ * Administrative endpoint to restart the entire application server
+ *
+ * Query Parameters:
+ * @param {string} api_key - Admin API key for authorization (stored in sp_options table)
+ *
+ * Security: Requires valid admin API key to prevent unauthorized restarts
+ *
+ * This will terminate the Node.js process, which should be automatically
+ * restarted by a process manager (PM2, systemd, etc.)
+ * Use with caution as it will disconnect all active WhatsApp sessions temporarily
+ */
+WAZIPER.app.get('/reset', WAZIPER.cors, async function (req, res) {
+    var api_key = await Common.db_query(`select value from sp_options where name = 'admin_api_key'`, true);
+    if (api_key) {
+        if (req.query.api_key == api_key.value) {
+            res.json({
+                status: 'success',
+                message: 'Server restart initiated'
+            });
+
+            // Log the restart for audit purposes
+            console.log(`[SECURITY] Server restart requested at ${new Date().toISOString()}`);
+
+            process.exit();
+        } else {
+            // ✅ SECURITY FIX: Don't expose the actual API key in error response
+            // This prevents attackers from discovering the admin API key
+            res.json({
+                status: 'error',
+                message: 'Authentication failed. Invalid API key.'
+            });
+
+            // Log failed attempt for security monitoring
+            console.warn(`[SECURITY] Failed reset attempt from IP: ${req.ip} at ${new Date().toISOString()}`);
+        }
+    } else {
+        res.json({
+            status: 'error',
+            message: 'Admin API key not configured'
+        });
+    }
+
+});
+
+/**
+ * GET /clear_cache_ai
+ * Clears the OpenAI conversation history cache for a specific instance
+ *
+ * Query Parameters:
+ * @param {string} access_token - Team authentication token (not currently validated)
+ * @param {string} instance_id - WhatsApp instance identifier
+ *
+ * This resets the AI chatbot's conversation memory, forcing it to start fresh
+ * Useful when the AI context becomes too long or needs to be reset
+ * Affects all chats for the specified instance
+ */
+WAZIPER.app.get('/clear_cache_ai', WAZIPER.cors, async function (req, res) {
+
+    var access_token = req.query.access_token;
+    var instance_id = req.query.instance_id;
+    WAZIPER.resetAi(instance_id, res);
+});
+
+/**
+ * POST /webhook/:accountId
+ * Receives incoming webhook events from WhatsApp Business API (Cloud API)
+ *
+ * URL Parameters:
+ * @param {string} accountId - WhatsApp Business API account identifier
+ *
+ * Body: WhatsApp webhook payload containing messages, status updates, etc.
+ *
+ * This endpoint processes incoming messages from official WhatsApp Business API accounts
+ * and triggers chatbot/autoresponder logic. Not used for Baileys-based connections.
+ */
+WAZIPER.app.post('/webhook/:accountId', async function (req, res) {
+    WAZIPER.webhook_handler(req.params.accountId, req, res);
+})
+
+/**
+ * GET /webhook/:accountId
+ * Webhook verification endpoint for WhatsApp Business API setup
+ *
+ * URL Parameters:
+ * @param {string} accountId - WhatsApp Business API account identifier
+ *
+ * Query Parameters:
+ * @param {string} hub.mode - Should be 'subscribe' for verification
+ * @param {string} hub.verify_token - Verification token configured in Meta Business Manager
+ * @param {string} hub.challenge - Challenge string to echo back for verification
+ *
+ * This endpoint is called by Meta when setting up webhook URLs
+ * It verifies that the webhook URL is valid and owned by the account holder
+ * Returns the challenge string if verification token matches
+ */
+WAZIPER.app.get('/webhook/:accountId', async function (req, res) {
+    // Retrieve verification token from database
+    let VERIFY_TOKEN = await Common.db_get('sp_options', [{ name: 'wa_verify_token' }]);
+    VERIFY_TOKEN = VERIFY_TOKEN.value;
+    const accountId = req.params.accountId;
+
+    // Extract webhook verification parameters from Meta
+    let mode = req.query['hub.mode'];
+    let token = req.query['hub.verify_token'];
+    let challenge = req.query['hub.challenge'];
+
+    // Verify token matches and mode is subscribe
+    if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+        res.send(challenge); // Echo back the challenge for Meta verification
+    } else {
+        res.sendStatus(403); // Reject if tokens don't match
+    }
+})
+
+/**
+ * POST/GET /api/send
+ * Unified API endpoint for sending WhatsApp messages
+ * Supports: text, media, button templates, and list templates
+ *
+ * Query Parameters (GET) or Body Parameters (POST):
+ * @param {string} number - Phone number (without @s.whatsapp.net)
+ * @param {string} type - Message type: 'text', 'media', 'button', 'list'
+ * @param {string} message - Message text/caption
+ * @param {string} media_url - Media URL (for type='media')
+ * @param {string} filename - Filename (for type='media' documents)
+ * @param {number} template_id - Template ID from database (for type='button' or 'list')
+ * @param {string} instance_id - WhatsApp instance identifier
+ * @param {string} access_token - Team authentication token
+ *
+ * Examples:
+ * GET: /api/send?number=84933313xxx&type=text&message=Hello&instance_id=XXX&access_token=XXX
+ * POST: /api/send with JSON body
+ */
+WAZIPER.app.all('/api/send', WAZIPER.cors, async (req, res) => {
+    try {
+        // Debug logging (disabled in production)
+        // Set config.debug = true to enable detailed request logging
+
+        // Support both GET (query params) and POST (body params)
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+
+        const number = params.number;
+        const type = params.type;
+        const message = params.message || '';
+        const media_url = params.media_url || '';
+        const filename = params.filename || '';
+        const template_id = params.template_id || 0;
+        const instance_id = params.instance_id;
+        const access_token = params.access_token;
+
+        // Validate required parameters
+        if (!number || !type || !instance_id || !access_token) {
+            // Enhanced error message for debugging
+            const debugInfo = config.debug ? {
+                received_params: {
+                    number: number || 'MISSING',
+                    type: type || 'MISSING',
+                    instance_id: instance_id || 'MISSING',
+                    access_token: access_token ? 'PROVIDED' : 'MISSING'
+                },
+                method: req.method,
+                content_type: req.headers['content-type'],
+                body_keys: Object.keys(req.body || {}),
+                query_keys: Object.keys(req.query || {})
+            } : undefined;
+
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameters: number, type, instance_id, access_token',
+                debug: debugInfo
+            });
+        }
+
+        // Authenticate team
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({
+                status: 'error',
+                message: 'Authentication failed. Invalid access_token.'
+            });
+        }
+
+        // Validate instance
+        await WAZIPER.instance(access_token, instance_id, res, async (client) => {
+            // Format phone number
+            // ✅ UPDATED: Support both @s.whatsapp.net (old) and @lid (new) formats for individual chats
+            let chat_id = number;
+            if (!chat_id.includes('@')) {
+                // Default to @s.whatsapp.net for backward compatibility
+                // WhatsApp will automatically handle @lid format when needed
+                chat_id = `${number}@s.whatsapp.net`;
+            }
+
+            // Prepare message item based on type
+            let item = {
+                team_id: team.id,
+                caption: message,
+                media: media_url,
+                filename: filename,
+                template: 0,
+                type: 1, // Default to text
+                media_type: null // ✅ NEW: Explicit media type for URLs without extensions
+            };
+
+            // Map type string to numeric type and set template
+            // IMPORTANT: Type mapping for auto_send function:
+            // - Type 1: Text messages (default)
+            // - Type 2: Button templates (with template ID) - AUTO-DETECTED from DB
+            // - Type 3: List templates (with template ID) - AUTO-DETECTED from DB
+            // - Type 4: Poll templates (with template ID) - AUTO-DETECTED from DB
+            // - Type 5+: Media messages (image, video, audio, document)
+            //
+            // Template types are now DYNAMICALLY DETECTED by querying sp_whatsapp_template table
+            // Database template.type -> Message item.type mapping:
+            //   DB type 1 (List) -> item.type 3
+            //   DB type 2 (Button) -> item.type 2
+            //   DB type 3 (Poll) -> item.type 4
+            switch (type.toLowerCase()) {
+                case 'text':
+                    item.type = 1;
+                    item.template = 0;
+                    break;
+
+                case 'media':
+                case 'image':
+                    item.type = 1; // Media uses type 1 with media_url
+                    item.template = 0;
+                    item.media_type = 'image'; // ✅ FIX: Explicit media type
+                    if (!media_url) {
+                        return res.json({
+                            status: 'error',
+                            message: 'media_url is required for media type'
+                        });
+                    }
+                    break;
+
+                case 'video':
+                    item.type = 1; // Video uses type 1 with media_url
+                    item.template = 0;
+                    item.media_type = 'video'; // ✅ FIX: Explicit media type
+                    if (!media_url) {
+                        return res.json({
+                            status: 'error',
+                            message: 'media_url is required for video type'
+                        });
+                    }
+                    break;
+
+                case 'audio':
+                    item.type = 1; // Audio uses type 1 with media_url
+                    item.template = 0;
+                    item.media_type = 'audio'; // ✅ FIX: Explicit media type
+                    if (!media_url) {
+                        return res.json({
+                            status: 'error',
+                            message: 'media_url is required for audio type'
+                        });
+                    }
+                    break;
+
+                case 'document':
+                    item.type = 1; // Document uses type 1 with media_url
+                    item.template = 0;
+                    item.media_type = 'document'; // ✅ FIX: Explicit media type
+                    if (!media_url) {
+                        return res.json({
+                            status: 'error',
+                            message: 'media_url is required for document type'
+                        });
+                    }
+                    break;
+
+                case 'button':
+                case 'list':
+                case 'poll':
+                case 'template':
+                    // ✅ DYNAMIC TYPE DETECTION: Query database to determine correct message type
+                    // This replaces hardcoded type values with automatic detection based on template
+                    if (!template_id || template_id == 0) {
+                        return res.json({
+                            status: 'error',
+                            message: `template_id is required for ${type} type`
+                        });
+                    }
+
+                    item.template = template_id;
+
+                    // Query database to get template and its type
+                    // Using 'ids' column (UUID format like "694e5133c38f8") instead of 'id' (auto-increment integer)
+                    const template = await Common.db_get("sp_whatsapp_template", [
+                        { ids: template_id },
+                        { team_id: team.id }
+                    ]);
+
+                    if (!template) {
+                        return res.json({
+                            status: 'error',
+                            message: `Template with ID ${template_id} not found for your team`
+                        });
+                    }
+
+                    // Map database template type to message type for auto_send function
+                    // Database type -> Message type mapping:
+                    // - DB type 1 (List template) -> Message type 3
+                    // - DB type 2 (Button template) -> Message type 2
+                    // - DB type 3 (Poll template) -> Message type 4
+                    const templateTypeMap = {
+                        1: 3,  // List template
+                        2: 2,  // Button template
+                        3: 4   // Poll template
+                    };
+
+                    item.type = templateTypeMap[template.type];
+
+                    if (!item.type) {
+                        return res.json({
+                            status: 'error',
+                            message: `Invalid template type ${template.type} for template ID ${template_id}`
+                        });
+                    }
+
+                    // Validate type matches if user specified button/list/poll explicitly
+                    const typeValidation = {
+                        'button': 2,
+                        'list': 1,
+                        'poll': 3
+                    };
+
+                    if (type !== 'template' && typeValidation[type] && template.type !== typeValidation[type]) {
+                        const expectedTypes = {
+                            'button': 'button template (type 2)',
+                            'list': 'list template (type 1)',
+                            'poll': 'poll template (type 3)'
+                        };
+                        return res.json({
+                            status: 'error',
+                            message: `Template ID ${template_id} is not a ${expectedTypes[type]}. Found type ${template.type} instead.`
+                        });
+                    }
+                    break;
+
+                default:
+                    return res.json({
+                        status: 'error',
+                        message: `Invalid type: ${type}. Supported types: text, media, image, video, audio, document, button, list, poll, template`
+                    });
+            }
+
+            // Send message using auto_send function
+            await WAZIPER.auto_send(instance_id, chat_id, chat_id, "api", item, false, false, false, function (result) {
+                if (result && result.status !== 0) {
+                    return res.json({
+                        status: 'success',
+                        message: 'Message sent successfully',
+                        data: {
+                            type: type,
+                            number: number,
+                            chat_id: chat_id,
+                            template_id: template_id > 0 ? template_id : undefined,
+                            result: result.message || result
+                        }
+                    });
+                } else {
+                    return res.json({
+                        status: 'error',
+                        message: result?.message || 'Failed to send message',
+                        details: result
+                    });
+                }
+            });
+        }, false); // Don't reset instance
+
+    } catch (error) {
+        console.error('Error in /api/send:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+/**
+ * POST/GET /api/create_instance
+ * Creates a new WhatsApp instance for the authenticated team
+ *
+ * Query Parameters (GET) or Body Parameters (POST):
+ * @param {string} access_token - Team authentication token
+ *
+ * Returns: Instance ID and QR code for authentication
+ */
+WAZIPER.app.all('/api/create_instance', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+
+        if (!access_token) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: access_token'
+            });
+        }
+
+        // Authenticate team
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({
+                status: 'error',
+                message: 'Authentication failed. Invalid access_token.'
+            });
+        }
+
+        // Generate unique instance ID
+        const instance_id = Common.makeid(13);
+
+        // Create instance record in sp_accounts
+        const instanceData = {
+            team_id: team.id,
+            token: instance_id,
+            name: `Instance ${instance_id}`,
+            status: 0,
+            login_type: 0,
+            created: Math.floor(Date.now() / 1000)
+        };
+
+        await Common.db_insert('sp_accounts', instanceData);
+
+        // ✅ FIX: Also create session record in sp_whatsapp_sessions
+        // This is required for /get_qrcode to work properly
+        const sessionData = {
+            instance_id: instance_id,
+            team_id: team.id,
+            status: 1,
+            data: JSON.stringify({})
+        };
+
+        await Common.db_insert('sp_whatsapp_sessions', sessionData);
+
+        return res.json({
+            status: 'success',
+            message: 'Instance created successfully',
+            data: {
+                instance_id: instance_id,
+                qr_code_url: `${config.frontend}/get_qrcode?access_token=${access_token}&instance_id=${instance_id}`,
+                next_step: 'Scan the QR code with your WhatsApp mobile app to connect'
+            }
+        });
+
+    } catch (error) {
+        console.error('Error in /api/create_instance:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+/**
+ * POST/GET /api/set_webhook
+ * Configure webhook URL for an instance to receive event notifications
+ *
+ * Query Parameters (GET) or Body Parameters (POST):
+ * @param {string} access_token - Team authentication token (required)
+ * @param {string} instance_id - WhatsApp instance identifier (required)
+ * @param {string} webhook_url - URL to receive webhook events (required)
+ * @param {boolean} enable - Enable (true/1) or disable (false/0) webhook (optional, default: true)
+ * @param {string} allowed_events - Comma-separated list of events to trigger (optional, default: all events)
+ *
+ * Available Events:
+ * - messages.upsert (new messages)
+ * - messages.update (message status updates)
+ * - call (incoming/outgoing calls)
+ * - contacts.upsert (new contacts)
+ * - received_message (processed messages)
+ * - new subscriber (new chatbot subscriber)
+ * - capturer (chatbot data capture)
+ *
+ * Returns: Success/error status with webhook configuration details
+ *
+ * Example:
+ * POST /api/set_webhook?access_token=xxx&instance_id=yyy&webhook_url=https://example.com/webhook&enable=true
+ */
+WAZIPER.app.all('/api/set_webhook', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const instance_id = params.instance_id;
+        const webhook_url = params.webhook_url;
+        const enable = params.enable === 'true' || params.enable === '1' || params.enable === true ? 1 : 0;
+        const allowed_events = params.allowed_events || '';
+
+        // Validate required parameters
+        if (!access_token) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: access_token'
+            });
+        }
+
+        if (!instance_id) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: instance_id'
+            });
+        }
+
+        if (!webhook_url) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: webhook_url'
+            });
+        }
+
+        // Validate webhook URL format
+        try {
+            new URL(webhook_url);
+        } catch (e) {
+            return res.json({
+                status: 'error',
+                message: 'Invalid webhook_url format. Must be a valid URL (e.g., https://example.com/webhook)'
+            });
+        }
+
+        // Authenticate team
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({
+                status: 'error',
+                message: 'Authentication failed. Invalid access_token.'
+            });
+        }
+
+        // Verify instance exists and belongs to team
+        const instance = await Common.db_get("sp_accounts", [{ token: instance_id }, { team_id: team.id }]);
+        if (!instance) {
+            return res.json({
+                status: 'error',
+                message: 'Instance not found or does not belong to your team.'
+            });
+        }
+
+        // Check if webhook configuration already exists
+        const existingWebhook = await Common.db_get("sp_whatsapp_webhook", [{ instance_id: instance_id }]);
+
+        if (existingWebhook) {
+            // Update existing webhook configuration
+            await Common.db_update("sp_whatsapp_webhook", [
+                {
+                    webhook_url: webhook_url,
+                    status: enable,
+                    allowed_events: allowed_events,
+                    team_id: team.id
+                },
+                { instance_id: instance_id }
+            ]);
+
+            return res.json({
+                status: 'success',
+                message: 'Webhook configuration updated successfully',
+                data: {
+                    instance_id: instance_id,
+                    webhook_url: webhook_url,
+                    enabled: enable === 1,
+                    allowed_events: allowed_events || 'all events',
+                    action: 'updated'
+                }
+            });
+        } else {
+            // Create new webhook configuration
+            const webhookData = {
+                ids: Common.makeid(13),
+                team_id: team.id,
+                instance_id: instance_id,
+                webhook_url: webhook_url,
+                allowed_events: allowed_events,
+                status: enable
+            };
+
+            await Common.db_insert('sp_whatsapp_webhook', webhookData);
+
+            return res.json({
+                status: 'success',
+                message: 'Webhook configuration created successfully',
+                data: {
+                    instance_id: instance_id,
+                    webhook_url: webhook_url,
+                    enabled: enable === 1,
+                    allowed_events: allowed_events || 'all events',
+                    action: 'created'
+                }
+            });
+        }
+
+    } catch (error) {
+        console.error('Error in /api/set_webhook:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+/**
+ * POST/GET /api/reboot
+ * Logout from WhatsApp Web and force a fresh QR code scan (session reboot)
+ *
+ * Query Parameters (GET) or Body Parameters (POST):
+ * @param {string} access_token - Team authentication token (required)
+ * @param {string} instance_id - WhatsApp instance identifier (required)
+ *
+ * This endpoint:
+ * - Logs out from WhatsApp Web (removes device from "Linked Devices")
+ * - Deletes all session files and credentials
+ * - Keeps the same instance_id
+ * - Forces a fresh QR code scan for re-authentication
+ *
+ * Use this when:
+ * - Session is stuck or not responding
+ * - Need to re-authenticate the same instance
+ * - Want to clear session data but keep instance configuration
+ *
+ * Returns: Success status with message to scan new QR code
+ *
+ * Example:
+ * POST /api/reboot?access_token=xxx&instance_id=yyy
+ */
+WAZIPER.app.all('/api/reboot', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const instance_id = params.instance_id;
+
+        // Validate required parameters
+        if (!access_token) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: access_token'
+            });
+        }
+
+        if (!instance_id) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: instance_id'
+            });
+        }
+
+        // Authenticate team
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({
+                status: 'error',
+                message: 'Authentication failed. Invalid access_token.'
+            });
+        }
+
+        // Verify instance exists and belongs to team
+        const instance = await Common.db_get("sp_accounts", [{ token: instance_id }, { team_id: team.id }]);
+        if (!instance) {
+            return res.json({
+                status: 'error',
+                message: 'Instance not found or does not belong to your team.'
+            });
+        }
+
+        // Perform logout (this will delete session files and clear memory)
+        await WAZIPER.logout(instance_id);
+
+        return res.json({
+            status: 'success',
+            message: 'Instance rebooted successfully. Please scan QR code to re-authenticate.',
+            data: {
+                instance_id: instance_id,
+                action: 'rebooted',
+                next_step: 'Use /get_qrcode to generate new QR code for authentication'
+            }
+        });
+
+    } catch (error) {
+        console.error('Error in /api/reboot:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+/**
+ * POST/GET /api/reset_instance
+ * Complete instance reset - logout, generate new instance ID, and delete all data
+ *
+ * Query Parameters (GET) or Body Parameters (POST):
+ * @param {string} access_token - Team authentication token (required)
+ * @param {string} instance_id - WhatsApp instance identifier to reset (required)
+ *
+ * This endpoint:
+ * - Logs out from WhatsApp Web
+ * - Generates a NEW instance_id (different from current one)
+ * - Deletes all old session files and credentials
+ * - Updates database with new instance_id
+ * - Migrates chatbot, autoresponder, and webhook configurations to new instance
+ *
+ * ⚠️ WARNING: This is a destructive operation!
+ * - Old instance_id will no longer work
+ * - All API calls must use the new instance_id
+ * - Session must be re-authenticated with QR code
+ *
+ * Use this when:
+ * - Instance is permanently corrupted
+ * - Need to completely reset and start fresh
+ * - Security: Invalidate old instance_id
+ *
+ * Returns: New instance_id and instructions for re-authentication
+ *
+ * Example:
+ * POST /api/reset_instance?access_token=xxx&instance_id=yyy
+ */
+WAZIPER.app.all('/api/reset_instance', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const old_instance_id = params.instance_id;
+
+        // Validate required parameters
+        if (!access_token) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: access_token'
+            });
+        }
+
+        if (!old_instance_id) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: instance_id'
+            });
+        }
+
+        // Authenticate team
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({
+                status: 'error',
+                message: 'Authentication failed. Invalid access_token.'
+            });
+        }
+
+        // Verify instance exists and belongs to team
+        const instance = await Common.db_get("sp_accounts", [{ token: old_instance_id }, { team_id: team.id }]);
+        if (!instance) {
+            return res.json({
+                status: 'error',
+                message: 'Instance not found or does not belong to your team.'
+            });
+        }
+
+        // Generate new instance ID
+        const new_instance_id = Common.makeid(13);
+
+        // Logout old instance (deletes session files and clears memory)
+        await WAZIPER.logout(old_instance_id);
+
+        // Update instance record with new instance_id
+        await Common.db_update("sp_accounts", [
+            { token: new_instance_id, status: 0 },
+            { token: old_instance_id }
+        ]);
+
+        // Migrate related configurations to new instance_id
+        await Common.db_update("sp_whatsapp_sessions", [
+            { instance_id: new_instance_id },
+            { instance_id: old_instance_id }
+        ]);
+
+        await Common.db_update("sp_whatsapp_autoresponder", [
+            { instance_id: new_instance_id },
+            { instance_id: old_instance_id }
+        ]);
+
+        await Common.db_update("sp_whatsapp_chatbot", [
+            { instance_id: new_instance_id },
+            { instance_id: old_instance_id }
+        ]);
+
+        await Common.db_update("sp_whatsapp_webhook", [
+            { instance_id: new_instance_id },
+            { instance_id: old_instance_id }
+        ]);
+
+        return res.json({
+            status: 'success',
+            message: 'Instance reset successfully with new instance ID',
+            data: {
+                old_instance_id: old_instance_id,
+                new_instance_id: new_instance_id,
+                action: 'reset',
+                next_step: 'Use /get_qrcode with new instance_id to generate QR code',
+                warning: 'Old instance_id is no longer valid. Use new_instance_id for all future API calls.'
+            }
+        });
+
+    } catch (error) {
+        console.error('Error in /api/reset_instance:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+/**
+ * POST/GET /api/reconnect
+ * Re-establish connection to WhatsApp Web without requiring QR code scan
+ *
+ * Query Parameters (GET) or Body Parameters (POST):
+ * @param {string} access_token - Team authentication token (required)
+ * @param {string} instance_id - WhatsApp instance identifier (required)
+ *
+ * This endpoint:
+ * - Attempts to reconnect using existing session credentials
+ * - Does NOT delete session files
+ * - Does NOT require QR code scan (if session is still valid)
+ * - Useful for recovering from temporary connection loss
+ *
+ * Use this when:
+ * - Connection was lost due to network issues
+ * - Instance shows as disconnected but session is still valid
+ * - Want to reconnect without re-scanning QR code
+ *
+ * Note: If session credentials are invalid or expired, this will fail.
+ * In that case, use /api/reboot to force re-authentication with QR code.
+ *
+ * Returns: Success status with connection state
+ *
+ * Example:
+ * POST /api/reconnect?access_token=xxx&instance_id=yyy
+ */
+WAZIPER.app.all('/api/reconnect', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const instance_id = params.instance_id;
+
+        // Validate required parameters
+        if (!access_token) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: access_token'
+            });
+        }
+
+        if (!instance_id) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: instance_id'
+            });
+        }
+
+        // Authenticate team
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({
+                status: 'error',
+                message: 'Authentication failed. Invalid access_token.'
+            });
+        }
+
+        // Verify instance exists and belongs to team
+        const instance = await Common.db_get("sp_accounts", [{ token: instance_id }, { team_id: team.id }]);
+        if (!instance) {
+            return res.json({
+                status: 'error',
+                message: 'Instance not found or does not belong to your team.'
+            });
+        }
+
+        // Check if session credentials exist
+        const fs = require('fs');
+        const session_dir = './sessions/';
+        const SESSION_PATH = session_dir + instance_id;
+
+        if (!fs.existsSync(SESSION_PATH)) {
+            return res.json({
+                status: 'error',
+                message: 'No session credentials found. Please use /api/reboot to re-authenticate with QR code.',
+                data: {
+                    instance_id: instance_id,
+                    has_credentials: false,
+                    action_required: 'reboot'
+                }
+            });
+        }
+
+        // Attempt reconnection using existing credentials
+        try {
+            // If session already exists in memory, close it first
+            if (WAZIPER.sessions && WAZIPER.sessions[instance_id]) {
+                const existingSession = WAZIPER.sessions[instance_id];
+                if (existingSession.ws && existingSession.ws.close) {
+                    existingSession.ws.close();
+                }
+                delete WAZIPER.sessions[instance_id];
+            }
+
+            // Create new socket connection using existing credentials (reset=false)
+            await WAZIPER.makeWASocket(instance_id);
+
+            return res.json({
+                status: 'success',
+                message: 'Reconnection initiated successfully',
+                data: {
+                    instance_id: instance_id,
+                    action: 'reconnected',
+                    has_credentials: true,
+                    note: 'Connection is being re-established. Check /instance endpoint for status.'
+                }
+            });
+
+        } catch (reconnectError) {
+            console.error('Reconnection error:', reconnectError);
+            return res.json({
+                status: 'error',
+                message: 'Failed to reconnect. Session credentials may be invalid.',
+                error: reconnectError.message,
+                data: {
+                    instance_id: instance_id,
+                    action_required: 'Use /api/reboot to re-authenticate with QR code'
+                }
+            });
+        }
+
+    } catch (error) {
+        console.error('Error in /api/reconnect:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+/**
+ * GET /
+ * Root endpoint - health check and welcome message
+ *
+ * Returns: Success status with welcome message
+ *
+ * Used to verify the API server is running and accessible
+ */
+WAZIPER.app.get('/', WAZIPER.cors, async (req, res) => {
+    return res.json({ status: 'success', message: `WELCOME TO MQ TECH GURU!!!` });
+});
+
+/**
+ * Catch-all 404 handler
+ * This must be the last route defined
+ * Returns a JSON error for any undefined routes
+ */
+WAZIPER.app.use((req, res) => {
+    console.log(`❌ 404 Not Found: ${req.method} ${req.path}`);
+    res.status(404).json({
+        status: 'error',
+        message: 'Endpoint not found',
+        path: req.path,
+        method: req.method,
+        available_endpoints: [
+            'GET /',
+            'POST /api/create_instance',
+            'POST /api/set_webhook',
+            'POST /api/reboot',
+            'POST /api/reset_instance',
+            'POST /api/reconnect',
+            'GET /instance',
+            'GET /session/health',
+            'GET /get_qrcode',
+            'GET /get_paircode',
+            'GET /logout',
+            'POST /api/send',
+            'POST /send_message',
+            'POST /direct_send_message',
+            'POST /send_template',
+            'GET /get_groups',
+            'GET /clear_cache_ai',
+            'GET /reset',
+            'GET /webhook/:accountId',
+            'POST /webhook/:accountId'
+        ]
+    });
+});
+
+/**
+ * Start the HTTP server
+ *
+ * Listens on the port specified in config.js (default: 7708)
+ * The server handles both REST API requests and Socket.IO connections
+ * for real-time updates to the frontend
+ */
+WAZIPER.server.listen(config.port, async () => {
+    console.log(`✅ Server running on port ${config.port}`);
+    console.log(`📡 API Base URL: http://localhost:${config.port}`);
+    console.log(`🌐 Frontend URL: ${config.frontend}`);
+    console.log(`\n📋 Available Endpoints:`);
+    console.log(`   GET  /                      - Health check`);
+    console.log(`   POST /api/create_instance   - Create new instance`);
+    console.log(`   POST /api/set_webhook       - Configure webhook URL`);
+    console.log(`   POST /api/reboot            - Reboot instance (logout + new QR)`);
+    console.log(`   POST /api/reset_instance    - Reset with new instance ID`);
+    console.log(`   POST /api/reconnect         - Reconnect without QR code`);
+    console.log(`   GET  /instance              - Get instance info`);
+    console.log(`   GET  /session/health        - Check session health status`);
+    console.log(`   GET  /get_qrcode            - Generate QR code`);
+    console.log(`   GET  /get_paircode          - Generate pairing code`);
+    console.log(`   GET  /logout                - Logout instance`);
+    console.log(`   POST /api/send              - Send message (unified)`);
+    console.log(`   POST /send_message          - Send message (queued)`);
+    console.log(`   POST /direct_send_message   - Send message (direct)`);
+    console.log(`   POST /send_template         - Send Business API template`);
+    console.log(`   GET  /get_groups            - Get all groups`);
+    console.log(`   GET  /clear_cache_ai        - Clear AI cache`);
+    console.log(`   GET  /reset                 - Restart server (admin)`);
+    console.log(`\n🔧 Media Download: DISABLED (Fix #1 applied)`);
+    console.log(`✅ All endpoints registered successfully\n`);
+
+    /**
+     * AUTO-LOAD ACTIVE SESSIONS ON STARTUP
+     *
+     * This ensures that all active WhatsApp sessions are loaded into memory
+     * when the server starts, so that event handlers (messages.upsert, call, etc.)
+     * are properly registered and can process incoming messages/calls.
+     *
+     * Without this, sessions are only loaded on-demand when API requests are made,
+     * which means chatbot, autoresponder, and other event-driven features won't work
+     * until an API call is made to load the session.
+     *
+     * This fix ensures:
+     * - Chatbot can respond to messages immediately after startup
+     * - Autoresponder can process keywords immediately
+     * - Call responder can handle calls immediately
+     * - All event handlers are active and listening
+     */
+    console.log(`\n🔄 Loading active sessions...`);
+
+    try {
+        // Get all active Baileys sessions (login_type = 2, status = 1)
+        const active_accounts = await Common.db_query(`
+            SELECT a.token as instance_id, a.name, a.id
+            FROM sp_accounts as a
+            WHERE a.social_network = 'whatsapp'
+            AND a.login_type = '2'
+            AND a.status = 1
+        `, false);
+
+        if (!active_accounts || active_accounts.length === 0) {
+            console.log(`ℹ️  No active sessions to load`);
+            return;
+        }
+
+        console.log(`📱 Found ${active_accounts.length} active session(s) to load`);
+
+        let loadedCount = 0;
+        let failedCount = 0;
+
+        // Load each session sequentially to avoid overwhelming the system
+        for (const account of active_accounts) {
+            const instance_id = account.instance_id;
+            const accountName = account.name || 'Unknown';
+
+            try {
+                console.log(`   Loading session: ${instance_id} (${accountName})...`);
+
+                // Load the session (reset=false to use existing credentials)
+                await WAZIPER.session(instance_id, false);
+
+                loadedCount++;
+                console.log(`   ✅ Loaded: ${instance_id} (${accountName})`);
+
+                // Small delay between sessions to avoid rate limiting
+                await new Promise(resolve => setTimeout(resolve, 1000));
+
+            } catch (error) {
+                failedCount++;
+                console.error(`   ❌ Failed to load ${instance_id} (${accountName}):`, error.message);
+            }
+        }
+
+        console.log(`\n📊 Session Loading Summary:`);
+        console.log(`   ✅ Loaded: ${loadedCount}`);
+        console.log(`   ❌ Failed: ${failedCount}`);
+        console.log(`   📱 Total: ${active_accounts.length}`);
+        console.log(`\n🎉 Server initialization complete!\n`);
+
+    } catch (error) {
+        console.error(`❌ Error loading sessions on startup:`, error.message);
+        console.error(error.stack);
+    }
+});

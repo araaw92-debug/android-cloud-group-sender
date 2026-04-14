@@ -1,0 +1,458 @@
+ℹ️ Redis disabled in config; running without Redis features
+✅ Server running on port 7708
+📡 API Base URL: http://localhost:7708
+🌐 Frontend URL: http://localhost/wappbuzz
+
+📋 Available Endpoints:
+   GET  /                      - Health check
+   POST /api/create_instance   - Create new instance
+   POST /api/set_webhook       - Configure webhook URL
+   POST /api/reboot            - Reboot instance (logout + new QR)
+   POST /api/reset_instance    - Reset with new instance ID
+   POST /api/reconnect         - Reconnect without QR code
+   GET  /instance              - Get instance info
+   GET  /session/health        - Check session health status
+   GET  /get_qrcode            - Generate QR code
+   GET  /get_paircode          - Generate pairing code
+   GET  /logout                - Logout instance
+   POST /api/send              - Send message (unified)
+   POST /send_message          - Send message (queued)
+   POST /direct_send_message   - Send message (direct)
+   POST /send_template         - Send Business API template
+   GET  /get_groups            - Get all groups
+   GET  /clear_cache_ai        - Clear AI cache
+   GET  /reset                 - Restart server (admin)
+
+🔧 Media Download: DISABLED (Fix #1 applied)
+✅ All endpoints registered successfully
+
+
+🔄 Loading active sessions...
+ℹ️  No active sessions to load
+[Session Reset] Resetting unauthenticated session: 69DB263A2A067
+[Session Reset] Deleting session files for: 69DB263A2A067
+[Socket] Using WA Web version 2.3000.1037162330 for 69DB263A2A067
+📨 Registering messages.upsert event handler for instance: 69DB263A2A067
+📞 Registering call event handler for instance: 69DB263A2A067
+Waiting for QR code generation for 69DB263A2A067
+QR code not ready yet, waiting... attempt 1 /30
+📊 Session status - Active: 1 | Pending: 0
+[QR Code] Generated for new session: 69DB263A2A067
+QR code ready after 2 attempts
+QR code generated successfully for 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+Waiting for QR code generation for 69DB263A2A067
+QR code ready after 1 attempts
+QR code generated successfully for 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+[Session Reset] Resetting unauthenticated session: 69DB263A2A067
+[Session Reset] Deleting session files for: 69DB263A2A067
+[Socket] Using WA Web version 2.3000.1037164758 for 69DB263A2A067
+📨 Registering messages.upsert event handler for instance: 69DB263A2A067
+📞 Registering call event handler for instance: 69DB263A2A067
+Waiting for QR code generation for 69DB263A2A067
+QR code not ready yet, waiting... attempt 1 /30
+[Connection] Instance 69DB263A2A067 disconnect - Status: 428, Message: Connection Terminated
+[DEBUG-RECONNECT] Instance 69DB263A2A067 - registered: false, me.id: false, me.name: false, isAuthenticated: undefined
+[Connection] Instance 69DB263A2A067 (unauthenticated) disconnected - skipping reconnection to prevent QR loop
+📊 Session status - Active: 0 | Pending: 0
+[Session Reset] Resetting unauthenticated session: 69DB263A2A067
+[Session Reset] Deleting session files for: 69DB263A2A067
+[QR Code] Generated for new session: 69DB263A2A067
+[Socket] Using WA Web version 2.3000.1037164758 for 69DB263A2A067
+📨 Registering messages.upsert event handler for instance: 69DB263A2A067
+📞 Registering call event handler for instance: 69DB263A2A067
+Waiting for QR code generation for 69DB263A2A067
+QR code not ready yet, waiting... attempt 1 /30
+QR code ready after 2 attempts
+QR code generated successfully for 69DB263A2A067
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+QR code ready after 2 attempts
+QR code generated successfully for 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+📊 Session status - Active: 1 | Pending: 1
+[Session Reset] Resetting unauthenticated session: 69DB263A2A067
+[Session Reset] Deleting session files for: 69DB263A2A067
+[Socket] Using WA Web version 2.3000.1037164758 for 69DB263A2A067
+📨 Registering messages.upsert event handler for instance: 69DB263A2A067
+📞 Registering call event handler for instance: 69DB263A2A067
+Waiting for QR code generation for 69DB263A2A067
+QR code not ready yet, waiting... attempt 1 /30
+[Connection] Instance 69DB263A2A067 disconnect - Status: 428, Message: Connection Terminated
+[DEBUG-RECONNECT] Instance 69DB263A2A067 - registered: false, me.id: false, me.name: false, isAuthenticated: undefined
+[Connection] Instance 69DB263A2A067 (unauthenticated) disconnected - skipping reconnection to prevent QR loop
+📊 Session status - Active: 0 | Pending: 0
+[QR Code] Generated for new session: 69DB263A2A067
+QR code ready after 2 attempts
+QR code generated successfully for 69DB263A2A067
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+[QR Code] Generated for new session: 69DB263A2A067
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+📊 Session status - Active: 0 | Pending: 1
+[Connection] Instance 69DB263A2A067 disconnect - Status: 428, Message: Connection Terminated by Server
+[DEBUG-RECONNECT] Instance 69DB263A2A067 - registered: false, me.id: false, me.name: false, isAuthenticated: undefined
+[Connection] Instance 69DB263A2A067 (unauthenticated) disconnected - skipping reconnection to prevent QR loop
+📊 Session status - Active: 0 | Pending: 0
+[Socket] Using WA Web version 2.3000.1037164758 for 69DB263A2A067
+📨 Registering messages.upsert event handler for instance: 69DB263A2A067
+📞 Registering call event handler for instance: 69DB263A2A067
+[Connection] Instance 69DB263A2A067 disconnect - Status: 515, Message: Stream Errored (restart required)
+[DEBUG-RECONNECT] Instance 69DB263A2A067 - registered: false, me.id: true, me.name: false, isAuthenticated: undefined
+[Connection] Instance 69DB263A2A067 (unauthenticated) disconnected - skipping reconnection to prevent QR loop
+[Chatbot] DISABLED for subscriber 919137167857@s.whatsapp.net (instance: 69DB263A2A067) via keyword "null"
+[Chatbot] Subscriber ID: 284, enabled_chatbot: 0
+[Chatbot] Database updated successfully - enabled_chatbot set to 0
+[Connection] Instance 69DB263A2A067 connected successfully - User: 919137167857@s.whatsapp.net
+[Chatbot] DISABLED for subscriber 919137167857@s.whatsapp.net (instance: 69DB263A2A067) via keyword "null"
+[Chatbot] Subscriber ID: 284, enabled_chatbot: 0
+[Chatbot] Database updated successfully - enabled_chatbot set to 0
+📊 Session status - Active: 1 | Pending: 0
+[Chatbot] DISABLED for subscriber 919137167857@s.whatsapp.net (instance: 69DB263A2A067) via keyword "null"
+[Chatbot] Subscriber ID: 284, enabled_chatbot: 0
+[Chatbot] Database updated successfully - enabled_chatbot set to 0
+[Chatbot] DISABLED for subscriber 919137167857@s.whatsapp.net (instance: 69DB263A2A067) via keyword "null"
+[Chatbot] Subscriber ID: 284, enabled_chatbot: 0
+[Chatbot] Database updated successfully - enabled_chatbot set to 0
+[Chatbot] DISABLED for subscriber 919137167857@s.whatsapp.net (instance: 69DB263A2A067) via keyword "null"
+[Chatbot] Subscriber ID: 284, enabled_chatbot: 0
+[Chatbot] Database updated successfully - enabled_chatbot set to 0
+[Chatbot] DISABLED for subscriber 919137167857@s.whatsapp.net (instance: 69DB263A2A067) via keyword "null"
+[Chatbot] Subscriber ID: 284, enabled_chatbot: 0
+[Chatbot] Database updated successfully - enabled_chatbot set to 0
+[Chatbot] DISABLED for subscriber 919137167857@s.whatsapp.net (instance: 69DB263A2A067) via keyword "null"
+[Chatbot] Subscriber ID: 284, enabled_chatbot: 0
+[Chatbot] Database updated successfully - enabled_chatbot set to 0
+[Chatbot] DISABLED for subscriber 919137167857@s.whatsapp.net (instance: 69DB263A2A067) via keyword "null"
+[Chatbot] Subscriber ID: 284, enabled_chatbot: 0
+[Chatbot] Database updated successfully - enabled_chatbot set to 0
+📨 POST /direct_send_message - access_token: 692fbc0826..., instance_id: 69DB263A2A067
+📤 [single_send_message] Normalized chat_id: 918779026964@s.whatsapp.net
+send message to  918779026964@s.whatsapp.net
+✅ [Send] Session 69DB263A2A067 validated - User: 919137167857@s.whatsapp.net, WS: OPEN
+{ text: 'hiiii' }
+📤 [Send] Normalized chat_id: 918779026964@s.whatsapp.net
+📤 Sending regular message via standard sendMessage
+✅ Message sent successfully: 3EB0902310720A6A430EC0
+{
+  status: 1,
+  type: 'direct',
+  phone_number: '918779026964@s.whatsapp.net',
+  stats: true,
+  message: WebMessageInfo {
+    messageStubParameters: [],
+    labels: [],
+    userReceipt: [],
+    reactions: [],
+    pollUpdates: [],
+    eventResponses: [],
+    statusMentions: [],
+    messageAddOns: [],
+    statusMentionSources: [],
+    supportAiCitations: [],
+    key: MessageKey {
+      remoteJid: '918779026964@s.whatsapp.net',
+      fromMe: true,
+      id: '3EB0902310720A6A430EC0'
+    },
+    message: Message { extendedTextMessage: [ExtendedTextMessage] },
+    messageTimestamp: Long { low: 1775972306, high: 0, unsigned: true },
+    status: 1
+  }
+}
+[Keep-Alive] ✓ Session 69DB263A2A067 (919137167857@s.whatsapp.net) - active
+[Keep-Alive] Summary - Success: 1, Failed: 0, Skipped: 0, Total: 1
+[Connection] Instance 69DB263A2A067 disconnect - Status: 503, Message: Stream Errored (unknown)
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1
+[Keep-Alive] Summary - Success: 0, Failed: 0, Skipped: 1, Total: 1

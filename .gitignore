@@ -1,0 +1,10 @@
+VultrCLI/
+vultr_details/
+
+# Local editor/workspace files
+.vscode/
+.kiro/
+
+# Common OS noise
+Thumbs.db
+.DS_Store

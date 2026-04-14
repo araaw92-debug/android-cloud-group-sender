@@ -1,0 +1,9 @@
+location / {
+          try_files $uri $uri/ /index.php;
+          }
+
+          location /install {
+          try_files $uri $uri/ /install/index.php;
+          }
+
+41 ke baad
