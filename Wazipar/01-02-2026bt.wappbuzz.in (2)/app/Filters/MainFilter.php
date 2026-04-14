@@ -10,6 +10,11 @@ class MainFilter implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null)
     {   
+        $path = trim($request->getUri()->getPath(), '/');
+        if (stripos($path, 'Android_api/') === 0) {
+            return;
+        }
+
         if(DEMO){
             $url = current_url();
             if(is_ajax()){
@@ -135,6 +140,11 @@ class MainFilter implements FilterInterface
 
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)
     {
+        $path = trim($request->getUri()->getPath(), '/');
+        if (stripos($path, 'Android_api/') === 0) {
+            return;
+        }
+
         $module_paths = get_module_paths();
 
         if( !empty($module_paths) ){

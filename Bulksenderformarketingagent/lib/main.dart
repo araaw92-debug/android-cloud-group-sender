@@ -1,7 +1,12 @@
-import 'package:autoreply/features/home/screens/home_screen.dart';
+import 'package:autoreply/data/local/contact_storage.dart';
+import 'package:autoreply/data/local/template_storage.dart';
+import 'package:autoreply/features/auth/screens/login_screen.dart';
 import 'package:flutter/material.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await ContactStorage().load();
+  await TemplateStorage().load();
   runApp(const BulkSenderApp());
 }
 
@@ -21,7 +26,7 @@ class BulkSenderApp extends StatelessWidget {
         fontFamily: 'Roboto',
         useMaterial3: true,
       ),
-      home: const HomeScreen(),
+      home: const LoginScreen(),
     );
   }
 }

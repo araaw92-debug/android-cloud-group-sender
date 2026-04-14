@@ -1,3 +1,6 @@
+import 'package:autoreply/features/whatsapp/services/whatsapp_api_service.dart';
+import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:math' as math;
@@ -12,8 +15,12 @@ class WhatsappConnectScreen extends StatefulWidget {
 class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
     with TickerProviderStateMixin {
   final _phoneCtrl = TextEditingController();
+  final _api = WhatsappApiService();
   bool _isLoading = false;
-  String? _pairCode;
+  bool _isCheckingStatus = false;
+  WhatsappPairingSession? _pairingSession;
+  Timer? _statusTimer;
+  int _statusPollCount = 0;
 
   late AnimationController _pulseCtrl;
   late AnimationController _slideCtrl;
@@ -43,12 +50,14 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
   void dispose() {
     _pulseCtrl.dispose();
     _slideCtrl.dispose();
+    _statusTimer?.cancel();
     _phoneCtrl.dispose();
     super.dispose();
   }
 
   void _getPairingCode() async {
-    if (_phoneCtrl.text.trim().isEmpty) {
+    final phone = _phoneCtrl.text.trim();
+    if (phone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Enter your WhatsApp number'),
@@ -62,20 +71,77 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
 
     setState(() {
       _isLoading = true;
-      _pairCode = null;
+      _pairingSession = null;
+      _isCheckingStatus = false;
     });
 
-    await Future.delayed(const Duration(seconds: 2));
+    try {
+      final session = await _api.requestPairingCode(phone);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _pairingSession = session;
+          _isCheckingStatus = true;
+        });
+        _startStatusPolling();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to get code: $e'), backgroundColor: Colors.red.shade400),
+        );
+      }
+    }
+  }
 
-    setState(() {
-      _isLoading = false;
-      _pairCode = 'A1B2-C3D4';
+  void _startStatusPolling() {
+    _statusTimer?.cancel();
+    _statusPollCount = 0;
+    _statusTimer = Timer.periodic(const Duration(seconds: 3), (timer) async {
+      final session = _pairingSession;
+      if (!mounted || session == null) {
+        timer.cancel();
+        return;
+      }
+
+      _statusPollCount++;
+      final status = await _api.getConnectionStatus(session.instanceId);
+      if (!mounted) return;
+
+      if (status.connected) {
+        timer.cancel();
+        setState(() {
+          _isCheckingStatus = false;
+        });
+        await _api.saveLinkedInstance(
+          instanceId: session.instanceId,
+          linkedNumber: status.wid ?? session.phone,
+          linkedName: status.name,
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('WhatsApp connected${status.name != null ? ': ${status.name}' : ''}'),
+            backgroundColor: const Color(0xFF25D366),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        Navigator.pop(context, true);
+        return;
+      }
+
+      if (_statusPollCount >= 20) {
+        timer.cancel();
+        setState(() {
+          _isCheckingStatus = false;
+        });
+      }
     });
   }
 
   void _copyCode() {
-    if (_pairCode != null) {
-      Clipboard.setData(ClipboardData(text: _pairCode!));
+    if (_pairingSession != null && _pairingSession!.pairCode.isNotEmpty) {
+      Clipboard.setData(ClipboardData(text: _pairingSession!.pairCode));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Row(
@@ -96,6 +162,10 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
 
   @override
   Widget build(BuildContext context) {
+    final qrImage = _pairingSession?.qrCode;
+    final hasPairCode = (_pairingSession?.pairCode ?? '').isNotEmpty;
+    final hasQrImage = qrImage != null && qrImage.startsWith('data:image');
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -307,7 +377,7 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
                           ),
 
                           // ── Pairing Code Result ──
-                          if (_pairCode != null) ...[
+                          if (_pairingSession != null) ...[
                             const SizedBox(height: 24),
                             TweenAnimationBuilder<double>(
                               tween: Tween(begin: 0.0, end: 1.0),
@@ -335,6 +405,27 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
                                 ),
                                 child: Column(
                                   children: [
+                                    if (_isCheckingStatus) ...[
+                                      const SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: Color(0xFF25D366),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                      const Text(
+                                        'Waiting for WhatsApp confirmation...',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF128C7E),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                    ],
                                     Container(
                                       width: 50, height: 50,
                                       decoration: BoxDecoration(
@@ -344,40 +435,71 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
                                       child: const Icon(Icons.check_circle_rounded, color: Color(0xFF25D366), size: 30),
                                     ),
                                     const SizedBox(height: 12),
-                                    const Text(
-                                      'Your Pairing Code',
+                                    Text(
+                                      hasPairCode ? 'Your Pairing Code' : 'Scan QR to Connect',
                                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF555A6E)),
                                     ),
                                     const SizedBox(height: 14),
 
-                                    // Code Display
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [Color(0xFF075E54), Color(0xFF128C7E)],
+                                    if (hasPairCode)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            colors: [Color(0xFF075E54), Color(0xFF128C7E)],
+                                          ),
+                                          borderRadius: BorderRadius.circular(14),
                                         ),
+                                        child: Text(
+                                          _pairingSession!.pairCode,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.bold,
+                                            letterSpacing: 6,
+                                            fontFamily: 'monospace',
+                                          ),
+                                        ),
+                                      ),
+                                    if (!hasPairCode && hasQrImage)
+                                      ClipRRect(
                                         borderRadius: BorderRadius.circular(14),
-                                      ),
-                                      child: Text(
-                                        _pairCode!,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 28,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 6,
-                                          fontFamily: 'monospace',
+                                        child: Image.memory(
+                                          base64Decode(qrImage.split(',').last),
+                                          width: 220,
+                                          height: 220,
+                                          fit: BoxFit.contain,
                                         ),
                                       ),
-                                    ),
+                                    if (!hasPairCode && !hasQrImage)
+                                      const Text(
+                                        'Pair code not available yet. Please try again in a few seconds.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: Color(0xFF555A6E),
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
 
                                     const SizedBox(height: 16),
-                                    TextButton.icon(
-                                      onPressed: _copyCode,
-                                      icon: const Icon(Icons.copy_rounded, size: 16),
-                                      label: const Text('Copy Code', style: TextStyle(fontWeight: FontWeight.w600)),
-                                      style: TextButton.styleFrom(foregroundColor: const Color(0xFF128C7E)),
+                                    Text(
+                                      'Instance ID: ${_pairingSession!.instanceId}',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFF555A6E),
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
+                                    const SizedBox(height: 12),
+                                    if (hasPairCode)
+                                      TextButton.icon(
+                                        onPressed: _copyCode,
+                                        icon: const Icon(Icons.copy_rounded, size: 16),
+                                        label: const Text('Copy Code', style: TextStyle(fontWeight: FontWeight.w600)),
+                                        style: TextButton.styleFrom(foregroundColor: const Color(0xFF128C7E)),
+                                      ),
 
                                     const SizedBox(height: 16),
                                     Container(
@@ -392,12 +514,23 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
                                           const SizedBox(height: 10),
                                           _StepRow(number: '2', text: 'Go to Linked Devices'),
                                           const SizedBox(height: 10),
-                                          _StepRow(number: '3', text: 'Tap "Link with Phone Number"'),
+                                          _StepRow(number: '3', text: hasPairCode ? 'Tap "Link with Phone Number"' : 'Tap "Link a device"'),
                                           const SizedBox(height: 10),
-                                          _StepRow(number: '4', text: 'Enter the code above'),
+                                          _StepRow(number: '4', text: hasPairCode ? 'Enter the code above' : 'Scan the QR code above'),
                                         ],
                                       ),
                                     ),
+                                    if (!_isCheckingStatus) ...[
+                                      const SizedBox(height: 12),
+                                      TextButton.icon(
+                                        onPressed: _pairingSession == null ? null : _startStatusPolling,
+                                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                                        label: const Text('Check Connection'),
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: const Color(0xFF128C7E),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),

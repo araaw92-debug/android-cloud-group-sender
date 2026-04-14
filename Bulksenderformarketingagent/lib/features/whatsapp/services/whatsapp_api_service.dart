@@ -1,0 +1,208 @@
+import 'package:autoreply/core/network/api_client.dart';
+import 'package:autoreply/data/local/linked_whatsapp_storage.dart';
+
+class WhatsappPairingSession {
+  final String instanceId;
+  final String pairCode;
+  final String phone;
+  final String? qrCode;
+
+  const WhatsappPairingSession({
+    required this.instanceId,
+    required this.pairCode,
+    required this.phone,
+    this.qrCode,
+  });
+}
+
+class WhatsappConnectionStatus {
+  final bool connected;
+  final String? name;
+  final String? wid;
+  final String? avatar;
+
+  const WhatsappConnectionStatus({
+    required this.connected,
+    this.name,
+    this.wid,
+    this.avatar,
+  });
+}
+
+class ActiveWhatsappInstance {
+  final String instanceId;
+  final String? linkedNumber;
+  final String? linkedName;
+  final String? wsState;
+
+  const ActiveWhatsappInstance({
+    required this.instanceId,
+    this.linkedNumber,
+    this.linkedName,
+    this.wsState,
+  });
+}
+
+class WhatsappApiService {
+  final LinkedWhatsappStorage _linkedWhatsappStorage = LinkedWhatsappStorage();
+
+  Future<WhatsappPairingSession> requestPairingCode(String phoneNumber) async {
+    final cleanedPhone = phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    if (cleanedPhone.isEmpty) {
+      throw Exception('Valid phone number is required');
+    }
+
+    final createResponse = await ApiClient.get('api/create_instance', {
+      'access_token': ApiClient.waziparAccessToken,
+    });
+
+    if (createResponse['status'] != 'success' || createResponse['data'] == null) {
+      throw Exception(createResponse['message'] ?? 'Unable to create instance');
+    }
+
+    final createData = Map<String, dynamic>.from(createResponse['data'] as Map);
+    final instanceId = (createData['instance_id'] ?? '').toString();
+
+    if (instanceId.isEmpty) {
+      throw Exception('Instance ID missing from server response');
+    }
+
+    final pairResponse = await ApiClient.get('get_paircode', {
+      'access_token': ApiClient.waziparAccessToken,
+      'instance_id': instanceId,
+      'phone': cleanedPhone,
+    });
+
+    String pairCode = '';
+    if (pairResponse['status'] == 'success') {
+      pairCode = (pairResponse['code'] ?? '').toString();
+    }
+
+    final qrResponse = await ApiClient.get('get_qrcode', {
+      'access_token': ApiClient.waziparAccessToken,
+      'instance_id': instanceId,
+    });
+
+    String? qrCode;
+    if (qrResponse['status'] == 'success') {
+      qrCode = qrResponse['base64']?.toString() ?? qrResponse['qrcode']?.toString();
+    }
+
+    if (pairCode.isEmpty && (qrCode == null || qrCode.isEmpty)) {
+      throw Exception(pairResponse['message'] ?? qrResponse['message'] ?? 'Unable to start WhatsApp pairing');
+    }
+
+    return WhatsappPairingSession(
+      instanceId: instanceId,
+      pairCode: pairCode,
+      phone: cleanedPhone,
+      qrCode: qrCode,
+    );
+  }
+
+  Future<WhatsappConnectionStatus> getConnectionStatus(String instanceId) async {
+    final response = await ApiClient.get('session/health', {
+      'access_token': ApiClient.waziparAccessToken,
+      'instance_id': instanceId,
+    });
+
+    if (response['status'] == 'success' && response['health'] != null) {
+      final data = Map<String, dynamic>.from(response['health'] as Map);
+      return WhatsappConnectionStatus(
+        connected: data['healthy'] == true,
+        name: data['name']?.toString(),
+        wid: data['user']?.toString(),
+        avatar: null,
+      );
+    }
+
+    return const WhatsappConnectionStatus(connected: false);
+  }
+
+  Future<ActiveWhatsappInstance?> getActiveInstance() async {
+    final response = await ApiClient.get('api/active_instance', {
+      'access_token': ApiClient.waziparAccessToken,
+    });
+
+    if (response['status'] != 'success' || response['data'] == null) {
+      return null;
+    }
+
+    final data = Map<String, dynamic>.from(response['data'] as Map);
+    return ActiveWhatsappInstance(
+      instanceId: data['instance_id']?.toString() ?? '',
+      linkedNumber: data['wid']?.toString() ?? data['user']?.toString(),
+      linkedName: data['name']?.toString(),
+      wsState: data['wsState']?.toString(),
+    );
+  }
+
+  Future<ActiveWhatsappInstance?> getSavedOrActiveInstance() async {
+    final savedAccount = await _linkedWhatsappStorage.load();
+    if (savedAccount != null && savedAccount.instanceId.isNotEmpty) {
+      try {
+        final details = await ApiClient.get('instance', {
+          'access_token': ApiClient.waziparAccessToken,
+          'instance_id': savedAccount.instanceId,
+        });
+
+        if (details['status'] == 'success' && details['data'] != null) {
+          final data = Map<String, dynamic>.from(details['data'] as Map);
+          final refreshedInstance = ActiveWhatsappInstance(
+            instanceId: savedAccount.instanceId,
+            linkedNumber: data['id']?.toString() ?? savedAccount.linkedNumber,
+            linkedName: data['name']?.toString() ?? savedAccount.linkedName,
+            wsState: 'open',
+          );
+          await _linkedWhatsappStorage.save(
+            LinkedWhatsappAccount(
+              instanceId: refreshedInstance.instanceId,
+              linkedNumber: refreshedInstance.linkedNumber,
+              linkedName: refreshedInstance.linkedName,
+            ),
+          );
+          return refreshedInstance;
+        }
+      } catch (_) {
+        return ActiveWhatsappInstance(
+          instanceId: savedAccount.instanceId,
+          linkedNumber: savedAccount.linkedNumber,
+          linkedName: savedAccount.linkedName,
+          wsState: null,
+        );
+      }
+    }
+
+    try {
+      final activeInstance = await getActiveInstance();
+      if (activeInstance != null && activeInstance.instanceId.isNotEmpty) {
+        await _linkedWhatsappStorage.save(
+          LinkedWhatsappAccount(
+            instanceId: activeInstance.instanceId,
+            linkedNumber: activeInstance.linkedNumber,
+            linkedName: activeInstance.linkedName,
+          ),
+        );
+        return activeInstance;
+      }
+    } catch (_) {
+      // Ignore endpoint-level failures and fall through to null.
+    }
+
+    return null;
+  }
+
+  Future<void> saveLinkedInstance({
+    required String instanceId,
+    String? linkedNumber,
+    String? linkedName,
+  }) async {
+    await _linkedWhatsappStorage.save(
+      LinkedWhatsappAccount(
+        instanceId: instanceId,
+        linkedNumber: linkedNumber,
+        linkedName: linkedName,
+      ),
+    );
+  }
+}

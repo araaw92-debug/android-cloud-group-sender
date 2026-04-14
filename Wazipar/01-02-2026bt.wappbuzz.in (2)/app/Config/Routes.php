@@ -54,6 +54,14 @@ $routes->post('auth/signup', '\Core\Auth\Controllers\Auth::signup');
 $routes->post('auth/forgot_password', '\Core\Auth\Controllers\Auth::forgot_password');
 $routes->post('auth/recovery_password', '\Core\Auth\Controllers\Auth::recovery_password');
 $routes->get('login/(:segment)', '\Core\Auth\Controllers\Auth::social_login/$1');
+$routes->match(['get', 'post'], 'Android_api/request_pairing', '\Core\Android_api\Controllers\Android_api::request_pairing');
+$routes->match(['get', 'post'], 'Android_api/sync_contacts', '\Core\Android_api\Controllers\Android_api::sync_contacts');
+$routes->match(['get', 'post'], 'Android_api/sync_templates', '\Core\Android_api\Controllers\Android_api::sync_templates');
+$routes->match(['get', 'post'], 'Android_api/launch_campaign', '\Core\Android_api\Controllers\Android_api::launch_campaign');
+$routes->match(['get', 'post'], 'android_api/request_pairing', '\Core\Android_api\Controllers\Android_api::request_pairing');
+$routes->match(['get', 'post'], 'android_api/sync_contacts', '\Core\Android_api\Controllers\Android_api::sync_contacts');
+$routes->match(['get', 'post'], 'android_api/sync_templates', '\Core\Android_api\Controllers\Android_api::sync_templates');
+$routes->match(['get', 'post'], 'android_api/launch_campaign', '\Core\Android_api\Controllers\Android_api::launch_campaign');
 
 /*
  * --------------------------------------------------------------------

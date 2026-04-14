@@ -2,6 +2,8 @@ import 'package:autoreply/core/models/card_data.dart';
 import 'package:autoreply/features/templates/screens/template_library_screen.dart';
 import 'package:autoreply/features/contacts/screens/contact_groups_screen.dart';
 import 'package:autoreply/features/whatsapp/screens/whatsapp_connect_screen.dart';
+import 'package:autoreply/features/whatsapp/services/whatsapp_api_service.dart';
+import 'package:autoreply/features/campaigns/screens/campaign_wizard_screen.dart';
 import 'package:flutter/material.dart';
 
 // ─────────────────────────────────────────────
@@ -16,9 +18,12 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final WhatsappApiService _whatsappApiService = WhatsappApiService();
   late AnimationController _cardAnimController;
   late AnimationController _fabController;
   late AnimationController _drawerIconController;
+  bool _isLoadingLinkedAccount = true;
+  ActiveWhatsappInstance? _activeInstance;
 
   @override
   void initState() {
@@ -36,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _fabController.forward();
       }
     });
+    _loadLinkedWhatsapp();
   }
 
   @override
@@ -44,6 +50,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _fabController.dispose();
     _drawerIconController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadLinkedWhatsapp() async {
+    setState(() {
+      _isLoadingLinkedAccount = true;
+    });
+
+    try {
+      final activeInstance = await _whatsappApiService.getSavedOrActiveInstance();
+      if (!mounted) return;
+      setState(() {
+        _activeInstance = activeInstance;
+        _isLoadingLinkedAccount = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _activeInstance = null;
+        _isLoadingLinkedAccount = false;
+      });
+    }
   }
 
   @override
@@ -127,9 +154,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildCardsSection() {
+    final linkedSubtitle = _isLoadingLinkedAccount
+        ? 'Checking linked WhatsApp...'
+        : _activeInstance != null
+            ? (_activeInstance!.linkedNumber?.isNotEmpty ?? false)
+                ? 'Linked: ${_activeInstance!.linkedNumber}'
+                : 'Linked successfully'
+            : 'Link your WhatsApp account';
+    final linkedTitle = _activeInstance != null ? 'WhatsApp Linked' : 'Connect WhatsApp';
+
     final connectWhatsApp = CardData(
-      title: 'Connect WhatsApp',
-      subtitle: 'Link your WhatsApp account',
+      title: linkedTitle,
+      subtitle: linkedSubtitle,
       icon: Icons.chat_rounded,
       gradientColors: [const Color(0xFF25D366), const Color(0xFF128C7E)],
       iconBgColor: const Color(0xFF25D366),
@@ -189,8 +225,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 delay: connectWhatsApp.delay,
                 child: FeatureCardWidget(
                   data: connectWhatsApp,
-                  onTap: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => const WhatsappConnectScreen()));
+                  onTap: () async {
+                    final connected = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(builder: (context) => const WhatsappConnectScreen()),
+                    );
+
+                    await _loadLinkedWhatsapp();
+
+                    if (connected == true && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            _activeInstance?.linkedNumber != null
+                                ? 'WhatsApp connected: ${_activeInstance!.linkedNumber}'
+                                : 'WhatsApp connected successfully',
+                          ),
+                          backgroundColor: Color(0xFF25D366),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
                   },
                 ),
               ),
@@ -216,6 +271,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                            Navigator.push(context, MaterialPageRoute(builder: (context) => const TemplateLibraryScreen()));
                         } else if (index == 0) { // Contact List
                            Navigator.push(context, MaterialPageRoute(builder: (context) => const ContactGroupsScreen()));
+                        } else if (index == 2) { // Send Message
+                           Navigator.push(context, MaterialPageRoute(builder: (context) => const CampaignWizardScreen()));
                         }
                       },
                     ),

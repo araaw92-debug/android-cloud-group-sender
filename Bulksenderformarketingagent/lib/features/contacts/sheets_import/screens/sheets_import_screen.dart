@@ -1,6 +1,7 @@
 import 'package:autoreply/core/theme/app_colors.dart';
 import 'package:autoreply/data/local/contact_storage.dart';
 import 'package:autoreply/data/models/contact_group_model.dart';
+import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:autoreply/features/contacts/sheets_import/services/sheets_import_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,7 @@ class SheetsImportScreen extends StatefulWidget {
 }
 
 class _SheetsImportScreenState extends State<SheetsImportScreen> {
+  final _syncService = ServerSyncService();
   final _urlController = TextEditingController();
   final _groupNameController = TextEditingController();
   List<ContactModel>? _previewContacts;
@@ -46,7 +48,7 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
 
     if (!SheetsImportService.isValidSheetsUrl(url)) {
       setState(() {
-        _errorMessage = 'Invalid Google Sheets URL';
+        _errorMessage = 'Invalid Google Sheets URL. Please provide a valid link.';
       });
       return;
     }
@@ -58,11 +60,12 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
     });
 
     try {
+      print('🚀 Starting import process...');
       final contacts = await SheetsImportService.importFromSheetsUrl(url);
       
       if (contacts.isEmpty) {
         setState(() {
-          _errorMessage = 'No valid contacts found in the sheet';
+          _errorMessage = 'No valid contacts found in the sheet. Make sure it has Name and Phone columns.';
           _isLoading = false;
         });
         return;
@@ -72,12 +75,32 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
         _previewContacts = contacts;
         _isLoading = false;
       });
+      
+      print('✅ Import successful: ${contacts.length} contacts');
     } catch (e) {
+      print('❌ Import failed: $e');
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = _formatErrorMessage(e.toString());
         _isLoading = false;
       });
     }
+  }
+
+  String _formatErrorMessage(String error) {
+    if (error.contains('No internet connection')) {
+      return '🌐 No internet connection\nPlease check your network and try again.';
+    } else if (error.contains('timeout')) {
+      return '⏱️ Request timeout\nPlease check your internet speed and try again.';
+    } else if (error.contains('Status: 403') || error.contains('Status: 401')) {
+      return '🔒 Access denied\nMake sure the sheet is shared publicly:\n1. Click Share\n2. Change to "Anyone with the link"\n3. Set to "Viewer"';
+    } else if (error.contains('Status: 404')) {
+      return '❌ Sheet not found\nPlease check the URL and try again.';
+    } else if (error.contains('Invalid Google Sheets URL')) {
+      return '🔗 Invalid URL\nPlease provide a valid Google Sheets link.';
+    } else if (error.contains('Sheet is empty')) {
+      return '📄 Sheet is empty\nPlease add contacts to your sheet.';
+    }
+    return '❌ Error: ${error.replaceAll('Exception: ', '')}';
   }
 
   Future<void> _importContacts() async {
@@ -105,6 +128,22 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
     );
 
     ContactStorage().addGroup(newGroup);
+
+    try {
+      final serverId = await _syncService.syncContactGroup(newGroup);
+      if (serverId != null) {
+        ContactStorage().addGroup(newGroup.copyWith(serverId: serverId.toString()));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Contacts imported locally, server sync failed: $e'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    }
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -255,7 +294,8 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                     '• Sheet must be shared (Anyone with link)\n'
                     '• Supports Name + Phone or Phone only\n'
                     '• Real-time sync from your sheet\n'
-                    '• No file download needed',
+                    '• No file download needed\n\n'
+                    '💡 Tip: Click help icon (?) for sharing guide',
                     style: TextStyle(color: Colors.green.shade800, fontSize: 13),
                   ),
                 ],
@@ -316,16 +356,36 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.red.shade200),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.error_outline, color: Colors.red.shade700),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _errorMessage!,
-                        style: TextStyle(color: Colors.red.shade900),
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.error_outline, color: Colors.red.shade700),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            _errorMessage!,
+                            style: TextStyle(color: Colors.red.shade900, fontSize: 13),
+                          ),
+                        ),
+                      ],
                     ),
+                    if (_errorMessage!.contains('shared publicly')) ...[
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        onPressed: _openHelpGuide,
+                        icon: const Icon(Icons.help_outline, size: 16),
+                        label: const Text('How to Share', style: TextStyle(fontSize: 12)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red.shade100,
+                          foregroundColor: Colors.red.shade900,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          minimumSize: const Size(0, 0),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

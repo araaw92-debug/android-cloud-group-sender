@@ -1,0 +1,636 @@
+import 'package:autoreply/core/theme/app_colors.dart';
+import 'package:autoreply/data/local/contact_storage.dart';
+import 'package:autoreply/data/local/template_storage.dart';
+import 'package:autoreply/data/models/button_template_model.dart';
+import 'package:autoreply/data/models/contact_group_model.dart';
+import 'package:autoreply/features/campaigns/models/campaign_draft_model.dart';
+import 'package:autoreply/features/campaigns/services/campaign_send_service.dart';
+import 'package:autoreply/features/contacts/screens/contact_groups_screen.dart';
+import 'package:autoreply/features/templates/screens/create_template_screen.dart';
+import 'package:flutter/material.dart';
+
+class CampaignWizardScreen extends StatefulWidget {
+  const CampaignWizardScreen({super.key});
+
+  @override
+  State<CampaignWizardScreen> createState() => _CampaignWizardScreenState();
+}
+
+class _CampaignWizardScreenState extends State<CampaignWizardScreen> {
+  final PageController _pageController = PageController();
+  final CampaignDraftModel _draft = CampaignDraftModel();
+  final CampaignSendService _campaignSendService = CampaignSendService();
+  
+  int _currentStep = 0;
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _nextStep() {
+    if (_currentStep == 0 && !_draft.isStep1Valid) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill all fields and select a contact list.')));
+      return;
+    }
+    if (_currentStep == 1 && !_draft.isStep2Valid) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a template or write a message.')));
+      return;
+    }
+
+    if (_currentStep < 2) {
+      _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+      setState(() => _currentStep++);
+    } else {
+      _launchCampaign();
+    }
+  }
+
+  void _prevStep() {
+    if (_currentStep > 0) {
+      _pageController.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
+      setState(() => _currentStep--);
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  Future<void> _launchCampaign() async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => const Center(
+        child: Card(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text('Launching Campaign...', style: TextStyle(fontWeight: FontWeight.bold)),
+                SizedBox(height: 8),
+                Text('Syncing with Server', style: TextStyle(fontSize: 12, color: Colors.grey)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    try {
+      final group = _draft.selectedGroup;
+      if (group == null) {
+        throw Exception('Please select a contact group');
+      }
+
+      final result = _draft.useTemplate
+          ? await _campaignSendService.sendTemplateMessage(
+              group: group,
+              template: _draft.selectedTemplate!,
+              countryCode: _draft.countryCode,
+              delaySeconds: _draft.delaySeconds,
+            )
+          : await _campaignSendService.sendPlainMessage(
+              group: group,
+              message: _draft.plainMessage.trim(),
+              countryCode: _draft.countryCode,
+              delaySeconds: _draft.delaySeconds,
+            );
+
+      if (!mounted) {
+        return;
+      }
+
+      Navigator.pop(context);
+      final failed = result.total - result.sent;
+      final message = failed == 0
+          ? 'Campaign sent to ${result.sent}/${result.total} contacts'
+          : 'Campaign sent to ${result.sent}/${result.total}. Failed: $failed';
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: failed == 0 ? Colors.green : Colors.orange,
+        ),
+      );
+
+      if (failed == 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Using instance ${result.instanceId}'),
+            backgroundColor: Colors.blueGrey,
+          ),
+        );
+      }
+
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Campaign failed: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA),
+      appBar: AppBar(
+        title: const Text('Create Campaign', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 0.5,
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ),
+      body: Column(
+        children: [
+          // ── Stepper ──
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 20),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _buildStepIndicator(0, 'Setup'),
+                _buildStepLine(0),
+                _buildStepIndicator(1, 'Message'),
+                _buildStepLine(1),
+                _buildStepIndicator(2, 'Launch'),
+              ],
+            ),
+          ),
+
+          // ── Page Views ──
+          Expanded(
+            child: PageView(
+              controller: _pageController,
+              physics: const NeverScrollableScrollPhysics(), // Disable manual swipe to force validation
+              children: [
+                _Step1Setup(draft: _draft, onChanged: () => setState(() {})),
+                _Step2Message(draft: _draft, onChanged: () => setState(() {})),
+                _Step3Launch(draft: _draft, onChanged: () => setState(() {})),
+              ],
+            ),
+          ),
+        ],
+      ),
+      
+      // ── Bottom Navigation ──
+      bottomNavigationBar: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, -4)),
+          ],
+        ),
+        child: SafeArea(
+          child: Row(
+            children: [
+              if (_currentStep > 0)
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _prevStep,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      side: BorderSide(color: Colors.grey.shade300),
+                    ),
+                    child: const Text('Back', style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              if (_currentStep > 0) const SizedBox(width: 16),
+              Expanded(
+                flex: 2,
+                child: ElevatedButton(
+                  onPressed: _nextStep,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    elevation: 0,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(_currentStep == 2 ? 'Launch Campaign' : 'Next Step', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      if (_currentStep < 2) ...[
+                        const SizedBox(width: 8),
+                        const Icon(Icons.arrow_forward_rounded, size: 18),
+                      ]
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStepIndicator(int stepIndex, String title) {
+    final isActive = _currentStep == stepIndex;
+    final isCompleted = _currentStep > stepIndex;
+    final color = (isActive || isCompleted) ? AppColors.primaryBlue : Colors.grey.shade300;
+    
+    return Column(
+      children: [
+        Container(
+          width: 32, height: 32,
+          decoration: BoxDecoration(
+            color: isActive ? color : (isCompleted ? color : Colors.white),
+            shape: BoxShape.circle,
+            border: Border.all(color: color, width: 2),
+            boxShadow: isActive ? [BoxShadow(color: color.withValues(alpha: 0.3), blurRadius: 8)] : null,
+          ),
+          child: Center(
+            child: isCompleted 
+                ? const Icon(Icons.check, size: 18, color: Colors.white)
+                : Text('${stepIndex + 1}', style: TextStyle(
+                    color: isActive ? Colors.white : Colors.grey.shade500, 
+                    fontWeight: FontWeight.bold
+                  )),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(title, style: TextStyle(fontSize: 11, fontWeight: isActive ? FontWeight.bold : FontWeight.w500, color: (isActive || isCompleted) ? AppColors.primaryBlue : Colors.grey)),
+      ],
+    );
+  }
+
+  Widget _buildStepLine(int stepIndex) {
+    final isCompleted = _currentStep > stepIndex;
+    return Expanded(
+      child: Container(
+        height: 2,
+        margin: const EdgeInsets.symmetric(horizontal: 8).copyWith(bottom: 20),
+        color: isCompleted ? AppColors.primaryBlue : Colors.grey.shade200,
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// STEP 1: SETUP
+// ============================================================================
+class _Step1Setup extends StatelessWidget {
+  final CampaignDraftModel draft;
+  final VoidCallback onChanged;
+
+  const _Step1Setup({required this.draft, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = ContactStorage().groups;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Campaign Details', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 24),
+          
+          _Label('Campaign Name'),
+          TextField(
+            onChanged: (v) { draft.name = v; onChanged(); },
+            decoration: _inputDeco('e.g. Summer Promo 2026'),
+          ),
+          const SizedBox(height: 20),
+
+          _Label('Country Code'),
+          TextField(
+            onChanged: (v) { draft.countryCode = v; onChanged(); },
+            controller: TextEditingController(text: draft.countryCode)..selection = TextSelection.collapsed(offset: draft.countryCode.length),
+            decoration: _inputDeco('+91'),
+            keyboardType: TextInputType.phone,
+          ),
+          const SizedBox(height: 24),
+
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _Label('Select Contact Group'),
+              TextButton(
+                onPressed: () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (ctx) => const ContactGroupsScreen()));
+                  onChanged(); // Refresh if they created a new group
+                },
+                child: const Text('Add New +', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          
+          if (groups.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+              child: const Text('No Contact Groups found. Please add a group first.', style: TextStyle(color: Colors.orange)),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<ContactGroupModel>(
+                  isExpanded: true,
+                  hint: const Text('Select a group'),
+                  value: draft.selectedGroup,
+                  items: groups.map((g) => DropdownMenuItem(
+                    value: g,
+                    child: Text('${g.name} (${g.contacts.length} numbers)'),
+                  )).toList(),
+                  onChanged: (v) { draft.selectedGroup = v; onChanged(); },
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// STEP 2: MESSAGE
+// ============================================================================
+class _Step2Message extends StatelessWidget {
+  final CampaignDraftModel draft;
+  final VoidCallback onChanged;
+
+  const _Step2Message({required this.draft, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final templates = TemplateStorage().templates;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Message Content', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 24),
+
+          // Toggle Type
+          Row(
+            children: [
+              Expanded(
+                child: _TypeToggle(
+                  title: 'Use Template',
+                  icon: Icons.dashboard_customize_rounded,
+                  isSelected: draft.useTemplate,
+                  onTap: () { draft.useTemplate = true; onChanged(); },
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _TypeToggle(
+                  title: 'Plain Text',
+                  icon: Icons.text_snippet_rounded,
+                  isSelected: !draft.useTemplate,
+                  onTap: () { draft.useTemplate = false; onChanged(); },
+                ),
+              )
+            ],
+          ),
+          const SizedBox(height: 32),
+
+          // Dynamic Content
+          if (draft.useTemplate) ...[
+             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _Label('Select Template'),
+                TextButton(
+                  onPressed: () async {
+                    await Navigator.push(context, MaterialPageRoute(builder: (ctx) => const CreateTemplateScreen()));
+                    onChanged(); // Refresh
+                  },
+                  child: const Text('Create New +', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+            if (templates.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+                child: const Text('No templates found. Please create one.', style: TextStyle(color: Colors.orange)),
+              )
+            else
+              ...templates.map((t) {
+                final isSelected = draft.selectedTemplate?.id == t.id;
+                return GestureDetector(
+                  onTap: () { draft.selectedTemplate = t; onChanged(); },
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: isSelected ? AppColors.primaryBlue.withValues(alpha: 0.05) : Colors.white,
+                      border: Border.all(color: isSelected ? AppColors.primaryBlue : Colors.grey.shade300, width: isSelected ? 2 : 1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.check_circle_rounded, color: isSelected ? AppColors.primaryBlue : Colors.grey.shade300),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(t.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                              Text(t.caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+          ] else ...[
+            _Label('Message Text'),
+            TextField(
+              maxLines: 6,
+              onChanged: (v) { draft.plainMessage = v; onChanged(); },
+              controller: TextEditingController(text: draft.plainMessage)..selection = TextSelection.collapsed(offset: draft.plainMessage.length),
+              decoration: _inputDeco('Type your message here...'),
+            ),
+          ]
+        ],
+      ),
+    );
+  }
+}
+
+class _TypeToggle extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _TypeToggle({required this.title, required this.icon, required this.isSelected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primaryBlue.withValues(alpha: 0.1) : Colors.white,
+          border: Border.all(color: isSelected ? AppColors.primaryBlue : Colors.grey.shade300, width: isSelected ? 2 : 1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: isSelected ? AppColors.primaryBlue : Colors.grey.shade500),
+            const SizedBox(height: 8),
+            Text(title, style: TextStyle(fontWeight: FontWeight.bold, color: isSelected ? AppColors.primaryBlue : Colors.grey.shade600)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// STEP 3: LAUNCH SETTINGS
+// ============================================================================
+class _Step3Launch extends StatelessWidget {
+  final CampaignDraftModel draft;
+  final VoidCallback onChanged;
+
+  const _Step3Launch({required this.draft, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final contactCount = draft.selectedGroup?.contacts.length ?? 0;
+    final totalTimeSeconds = contactCount * draft.delaySeconds;
+    final totalTimeFormatted = totalTimeSeconds > 60 
+        ? '${(totalTimeSeconds / 60).toStringAsFixed(1)} minutes'
+        : '$totalTimeSeconds seconds';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Launch Settings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 24),
+
+          _Label('Delay Between Messages (Seconds)'),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('${draft.delaySeconds}s', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.primaryBlue)),
+                    const Icon(Icons.timer_rounded, color: Colors.grey),
+                  ],
+                ),
+                Slider(
+                  value: draft.delaySeconds.toDouble(),
+                  min: 2,
+                  max: 30,
+                  divisions: 28,
+                  activeColor: AppColors.primaryBlue,
+                  label: '${draft.delaySeconds}s',
+                  onChanged: (v) { draft.delaySeconds = v.toInt(); onChanged(); },
+                ),
+                Text('Adds a delay to simulate human typing and prevent bans.', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+              ],
+            ),
+          ),
+          
+          const SizedBox(height: 32),
+          const Text('Campaign Summary', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8F9FB),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: Column(
+              children: [
+                _SummaryRow('Name', draft.name),
+                const Divider(height: 24),
+                _SummaryRow('Target', '${draft.selectedGroup?.name} ($contactCount numbers)'),
+                const Divider(height: 24),
+                _SummaryRow('Message', draft.useTemplate ? 'Template: ${draft.selectedTemplate?.name}' : 'Plain Text'),
+                const Divider(height: 24),
+                _SummaryRow('Est. Time', totalTimeFormatted),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _SummaryRow(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 80,
+          child: Text(label, style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+        ),
+        Expanded(
+          child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13), textAlign: TextAlign.right),
+        ),
+      ],
+    );
+  }
+}
+
+Widget _Label(String text) => Padding(
+  padding: const EdgeInsets.only(bottom: 8, left: 4),
+  child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF555A6E))),
+);
+
+InputDecoration _inputDeco(String hint) => InputDecoration(
+  hintText: hint,
+  filled: true,
+  fillColor: Colors.white,
+  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: Colors.grey.shade300)),
+  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.primaryBlue, width: 2)),
+  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+);

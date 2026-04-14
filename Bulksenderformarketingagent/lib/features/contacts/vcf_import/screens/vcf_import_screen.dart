@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:autoreply/core/theme/app_colors.dart';
 import 'package:autoreply/data/local/contact_storage.dart';
 import 'package:autoreply/data/models/contact_group_model.dart';
+import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:autoreply/features/contacts/vcf_import/services/vcf_import_service.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ class VcfImportScreen extends StatefulWidget {
 }
 
 class _VcfImportScreenState extends State<VcfImportScreen> {
+  final _syncService = ServerSyncService();
   File? _selectedFile;
   List<ContactModel>? _previewContacts;
   bool _isLoading = false;
@@ -106,6 +108,22 @@ class _VcfImportScreenState extends State<VcfImportScreen> {
     );
 
     ContactStorage().addGroup(newGroup);
+
+    try {
+      final serverId = await _syncService.syncContactGroup(newGroup);
+      if (serverId != null) {
+        ContactStorage().addGroup(newGroup.copyWith(serverId: serverId.toString()));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Contacts imported locally, server sync failed: $e'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    }
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

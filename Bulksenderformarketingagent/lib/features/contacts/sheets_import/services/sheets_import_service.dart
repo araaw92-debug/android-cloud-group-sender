@@ -7,20 +7,55 @@ class SheetsImportService {
   /// Supports both regular and published sheet URLs
   static Future<List<ContactModel>> importFromSheetsUrl(String url) async {
     try {
+      print('📊 Starting Google Sheets import...');
+      print('🔗 Original URL: $url');
+      
       // Convert Google Sheets URL to CSV export URL
       final csvUrl = _convertToCsvUrl(url);
+      print('📥 CSV Export URL: $csvUrl');
       
       // Fetch CSV data
-      final response = await http.get(Uri.parse(csvUrl));
+      print('🌐 Fetching data from Google Sheets...');
+      final response = await http.get(
+        Uri.parse(csvUrl),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        },
+      ).timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {
+          throw Exception('Request timeout. Please check your internet connection.');
+        },
+      );
+      
+      print('📡 Response Status: ${response.statusCode}');
+      print('📄 Response Length: ${response.body.length} bytes');
       
       if (response.statusCode != 200) {
-        throw Exception('Failed to fetch data from Google Sheets. Status: ${response.statusCode}');
+        print('❌ Error Response: ${response.body}');
+        throw Exception('Failed to fetch data. Status: ${response.statusCode}\nMake sure the sheet is shared publicly.');
+      }
+      
+      if (response.body.isEmpty) {
+        throw Exception('Sheet is empty or not accessible.');
       }
       
       // Parse CSV content
-      return _parseCsvContent(response.body);
+      print('🔍 Parsing CSV content...');
+      final contacts = _parseCsvContent(response.body);
+      print('✅ Successfully parsed ${contacts.length} contacts');
+      
+      return contacts;
     } catch (e) {
-      throw Exception('Failed to import from Google Sheets: $e');
+      print('❌ Import Error: $e');
+      if (e.toString().contains('SocketException')) {
+        throw Exception('No internet connection. Please check your network.');
+      } else if (e.toString().contains('TimeoutException')) {
+        throw Exception('Request timeout. Please try again.');
+      } else if (e.toString().contains('FormatException')) {
+        throw Exception('Invalid URL format.');
+      }
+      rethrow;
     }
   }
 

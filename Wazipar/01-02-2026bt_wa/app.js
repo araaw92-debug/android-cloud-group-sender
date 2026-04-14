@@ -575,16 +575,49 @@ WAZIPER.app.all('/api/send', WAZIPER.cors, async (req, res) => {
 
                     // Query database to get template and its type
                     // Using 'ids' column (UUID format like "694e5133c38f8") instead of 'id' (auto-increment integer)
-                    const template = await Common.db_get("sp_whatsapp_template", [
+                    let template = await Common.db_get("sp_whatsapp_template", [
                         { ids: template_id },
                         { team_id: team.id }
                     ]);
+
+                    if (!template && `${template_id}`.match(/^\d+$/)) {
+                        template = await Common.db_get("sp_whatsapp_template", [
+                            { id: Number(template_id) },
+                            { team_id: team.id }
+                        ]);
+                    }
 
                     if (!template) {
                         return res.json({
                             status: 'error',
                             message: `Template with ID ${template_id} not found for your team`
                         });
+                    }
+
+                    let templateData = {};
+                    try {
+                        templateData = template.data ? JSON.parse(template.data) : {};
+                    } catch (e) {
+                        templateData = {};
+                    }
+
+                    if ((!templateData.templateButtons || !templateData.templateButtons.length) && Array.isArray(templateData.buttons)) {
+                        templateData.templateButtons = templateData.buttons.map((button, index) => {
+                            const displayText = button?.buttonText?.displayText || button?.displayText || '';
+                            if (!displayText) {
+                                return null;
+                            }
+
+                            return {
+                                index,
+                                quickReplyButton: {
+                                    displayText: displayText,
+                                    id: button?.buttonId || `btn_${index}`
+                                }
+                            };
+                        }).filter(Boolean);
+
+                        template.data = JSON.stringify(templateData);
                     }
 
                     // Map database template type to message type for auto_send function
@@ -698,6 +731,26 @@ WAZIPER.app.all('/api/create_instance', WAZIPER.cors, async (req, res) => {
             });
         }
 
+        // Always start with a fresh pairing session to avoid stale instance/code conflicts.
+        const pendingSessions = await Common.db_fetch("sp_whatsapp_sessions", [
+            { team_id: team.id },
+            { status: 1 }
+        ]);
+
+        if (Array.isArray(pendingSessions) && pendingSessions.length > 0) {
+            for (const pendingSession of pendingSessions) {
+                await Common.db_delete('sp_whatsapp_sessions', [
+                    { instance_id: pendingSession.instance_id },
+                    { team_id: team.id }
+                ]);
+
+                await Common.db_delete('sp_accounts', [
+                    { token: pendingSession.instance_id },
+                    { team_id: team.id }
+                ]);
+            }
+        }
+
         // Generate unique instance ID
         const instance_id = Common.makeid(13);
 
@@ -736,6 +789,270 @@ WAZIPER.app.all('/api/create_instance', WAZIPER.cors, async (req, res) => {
 
     } catch (error) {
         console.error('Error in /api/create_instance:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+WAZIPER.app.all('/api/sync_contacts', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const group_name = (params.group_name || '').trim();
+        const contacts = Array.isArray(params.contacts) ? params.contacts : [];
+
+        if (!access_token) {
+            return res.json({ status: 'error', message: 'Missing required parameter: access_token' });
+        }
+
+        if (!group_name) {
+            return res.json({ status: 'error', message: 'group_name is required' });
+        }
+
+        if (!contacts.length) {
+            return res.json({ status: 'error', message: 'At least one contact is required' });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
+        }
+
+        const now = Common.time();
+        const contactGroup = {
+            ids: Common.makeid(13),
+            team_id: team.id,
+            name: group_name,
+            status: 1,
+            changed: now,
+            created: now
+        };
+
+        const insertGroup = await Common.db_insert('sp_whatsapp_contacts', contactGroup);
+        const contactId = insertGroup?.insertId;
+
+        if (!contactId) {
+            return res.json({ status: 'error', message: 'Unable to create contact group' });
+        }
+
+        let savedCount = 0;
+
+        for (const contact of contacts) {
+            const rawPhone = `${contact?.number || ''}`.trim();
+            const rawName = `${contact?.name || ''}`.trim();
+            const phone = rawPhone.replace(/\D/g, '');
+
+            if (!phone) {
+                continue;
+            }
+
+            await Common.db_insert('sp_whatsapp_phone_numbers', {
+                ids: Common.makeid(13),
+                team_id: team.id,
+                pid: contactId,
+                phone: phone,
+                params: JSON.stringify({
+                    name: rawName,
+                    source: params.source || 'Android App'
+                }),
+                is_valid: 1
+            });
+
+            savedCount++;
+        }
+
+        return res.json({
+            status: 'success',
+            message: 'Contacts synced successfully',
+            data: {
+                server_group_id: contactId,
+                saved_contacts: savedCount
+            }
+        });
+    } catch (error) {
+        console.error('Error in /api/sync_contacts:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+WAZIPER.app.all('/api/sync_templates', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const name = `${params.name || ''}`.trim();
+        const title = `${params.title || ''}`.trim();
+        const caption = `${params.caption || ''}`.trim();
+        const footer = `${params.footer || ''}`.trim();
+        const imageUrl = `${params.image_url || ''}`.trim();
+        const buttons = Array.isArray(params.buttons) ? params.buttons : [];
+
+        if (!access_token) {
+            return res.json({ status: 'error', message: 'Missing required parameter: access_token' });
+        }
+
+        if (!name || !caption) {
+            return res.json({ status: 'error', message: 'name and caption are required' });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
+        }
+
+        const legacyButtons = buttons.slice(0, 3).map((button, index) => {
+            const displayText = `${button?.displayText || ''}`.trim();
+            if (!displayText) {
+                return null;
+            }
+
+            return {
+                buttonId: `${button?.copyText || button?.id || `btn_${index}`}`.trim(),
+                buttonText: {
+                    displayText
+                }
+            };
+        }).filter(Boolean);
+
+        const templateButtons = buttons.slice(0, 3).map((button, index) => {
+            const type = `${button?.type || ''}`.trim();
+            const displayText = `${button?.displayText || ''}`.trim();
+
+            if (type === 'link') {
+                return {
+                    index: index + 1,
+                    urlButton: {
+                        displayText,
+                        url: `${button?.url || ''}`.trim()
+                    }
+                };
+            }
+
+            if (type === 'call') {
+                return {
+                    index: index + 1,
+                    callButton: {
+                        displayText,
+                        phoneNumber: `${button?.phoneNumber || ''}`.trim()
+                    }
+                };
+            }
+
+            if (type === 'copy') {
+                return {
+                    index: index + 1,
+                    quickReplyButton: {
+                        displayText,
+                        id: `${button?.copyText || Common.makeid(10)}`.trim()
+                    }
+                };
+            }
+
+            return {
+                index: index + 1,
+                quickReplyButton: {
+                    displayText,
+                    id: Common.makeid(10)
+                }
+            };
+        }).filter((button) => {
+            const key = Object.keys(button).find((item) => item !== 'index');
+            const payload = key ? button[key] : null;
+            return payload?.displayText;
+        });
+
+        const now = Common.time();
+        const templateData = {
+            title,
+            text: caption,
+            caption,
+            footer,
+            imageUrl,
+            type: 'button',
+            buttons: legacyButtons,
+            templateButtons
+        };
+
+        const templateIds = Common.makeid(13);
+        const insertTemplate = await Common.db_insert('sp_whatsapp_template', {
+            ids: templateIds,
+            team_id: team.id,
+            type: 2,
+            name,
+            data: JSON.stringify(templateData),
+            changed: now,
+            created: now
+        });
+
+        return res.json({
+            status: 'success',
+            message: 'Template saved successfully',
+            data: {
+                server_template_id: templateIds,
+                template_row_id: insertTemplate?.insertId || null
+            }
+        });
+    } catch (error) {
+        console.error('Error in /api/sync_templates:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+WAZIPER.app.all('/api/active_instance', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+
+        if (!access_token) {
+            return res.json({ status: 'error', message: 'Missing required parameter: access_token' });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
+        }
+
+        const sessions = await Common.db_fetch("sp_whatsapp_sessions", [{ team_id: team.id }]);
+        if (!Array.isArray(sessions) || !sessions.length) {
+            return res.json({ status: 'error', message: 'No WhatsApp instance found' });
+        }
+
+        for (const session of sessions.slice().reverse()) {
+            const health = await WAZIPER.check_session_health(session.instance_id);
+            if (health.healthy) {
+                let sessionData = {};
+                try {
+                    sessionData = session.data ? JSON.parse(session.data) : {};
+                } catch (e) {
+                    sessionData = {};
+                }
+
+                return res.json({
+                    status: 'success',
+                    data: {
+                        instance_id: session.instance_id,
+                        user: health.user,
+                        wsState: health.wsState,
+                        wid: sessionData.id || sessionData.wid || null,
+                        name: sessionData.name || health.user || null
+                    }
+                });
+            }
+        }
+
+        return res.json({ status: 'error', message: 'No active connected WhatsApp instance found' });
+    } catch (error) {
+        console.error('Error in /api/active_instance:', error);
         return res.json({
             status: 'error',
             message: 'Internal server error',

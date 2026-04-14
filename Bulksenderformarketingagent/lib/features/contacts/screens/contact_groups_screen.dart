@@ -1,6 +1,7 @@
 import 'package:autoreply/core/theme/app_colors.dart';
 import 'package:autoreply/data/local/contact_storage.dart';
 import 'package:autoreply/data/models/contact_group_model.dart';
+import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:autoreply/features/contacts/csv_import/screens/csv_import_screen.dart';
 import 'package:autoreply/features/contacts/vcf_import/screens/vcf_import_screen.dart';
 import 'package:autoreply/features/contacts/sheets_import/screens/sheets_import_screen.dart';
@@ -16,6 +17,7 @@ class ContactGroupsScreen extends StatefulWidget {
 }
 
 class _ContactGroupsScreenState extends State<ContactGroupsScreen> {
+  final _syncService = ServerSyncService();
   void _refresh() => setState(() {});
 
   Future<void> _handleCsvImport() async {
@@ -87,6 +89,22 @@ class _ContactGroupsScreenState extends State<ContactGroupsScreen> {
       source: 'Phone',
     );
     ContactStorage().addGroup(newGroup);
+
+    try {
+      final serverId = await _syncService.syncContactGroup(newGroup);
+      if (serverId != null) {
+        ContactStorage().addGroup(newGroup.copyWith(serverId: serverId.toString()));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Contacts imported locally, server sync failed: $e'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    }
 
     if (mounted) {
       Navigator.pop(context); // Close loading dialog
@@ -182,25 +200,26 @@ class _ContactGroupsScreenState extends State<ContactGroupsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('Import Contacts From', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF2C3E50))),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
                   
-                  // Icons Grid
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _ImportIcon(icon: Icons.description_rounded, label: 'CSV', color: Colors.purple, onTap: _handleCsvImport),
-                      _ImportIcon(icon: Icons.insert_drive_file_rounded, label: 'VCF', color: Colors.blue, onTap: _handleVcfImport),
-                      _ImportIcon(icon: Icons.grid_on_rounded, label: 'Sheets', color: Colors.green, onTap: _handleSheetsImport),
-                    ],
+                  // Horizontal Scrollable Icons
+                  SizedBox(
+                    height: 100,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        _ImportIcon(icon: Icons.description_rounded, label: 'CSV', color: Colors.purple, onTap: _handleCsvImport),
+                        const SizedBox(width: 16),
+                        _ImportIcon(icon: Icons.insert_drive_file_rounded, label: 'VCF', color: Colors.blue, onTap: _handleVcfImport),
+                        const SizedBox(width: 16),
+                        _ImportIcon(icon: Icons.grid_on_rounded, label: 'Sheets', color: Colors.green, onTap: _handleSheetsImport),
+                        const SizedBox(width: 16),
+                        _ImportIcon(icon: Icons.paste_rounded, label: 'Text', color: Colors.orange, onTap: () {}),
+                        const SizedBox(width: 16),
+                        _ImportIcon(icon: Icons.contacts_rounded, label: 'Phone', color: Colors.teal, onTap: _handlePhoneImport),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _ImportIcon(icon: Icons.paste_rounded, label: 'Text', color: Colors.orange, onTap: () {}),
-                      _ImportIcon(icon: Icons.contacts_rounded, label: 'Phone', color: Colors.teal, onTap: _handlePhoneImport),
-                    ],
-                  )
                 ],
               ),
             ),

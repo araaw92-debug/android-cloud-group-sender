@@ -1,6 +1,7 @@
 import 'package:autoreply/core/theme/app_colors.dart';
 import 'package:autoreply/data/local/template_storage.dart';
 import 'package:autoreply/data/models/button_template_model.dart';
+import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:autoreply/features/templates/widgets/whatsapp_preview_card.dart';
 import 'package:flutter/material.dart';
 
@@ -13,6 +14,7 @@ class CreateTemplateScreen extends StatefulWidget {
 
 class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _syncService = ServerSyncService();
 
   final _nameCtrl = TextEditingController();
   final _titleCtrl = TextEditingController();
@@ -247,7 +249,7 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
     }
   }
 
-  void _saveTemplate() {
+  Future<void> _saveTemplate() async {
     if (!_formKey.currentState!.validate()) return;
 
     final newTemplate = ButtonTemplateModel(
@@ -260,7 +262,33 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
       buttons: _buttons,
     );
 
-    TemplateStorage().addTemplate(newTemplate);
+    ButtonTemplateModel templateToStore = newTemplate;
+    TemplateStorage().addTemplate(templateToStore);
+
+    try {
+      final serverId = await _syncService.syncTemplate(newTemplate);
+      if (serverId != null && serverId.isNotEmpty) {
+        templateToStore = newTemplate.copyWith(serverId: serverId);
+        TemplateStorage().addTemplate(templateToStore);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Template saved to server'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Template saved locally, server sync failed: $e'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+    }
+
+    if (!mounted) return;
     Navigator.pop(context);
   }
 

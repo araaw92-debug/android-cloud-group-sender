@@ -1235,26 +1235,84 @@ const WAZIPER = {
 		if (!alreadyAuthenticated) {
 		    let phoneNumber = req.query.phone;
 
-		    // Validate phone number is provided
 		    if (!phoneNumber) {
 		        return res.json({ status: 'error', message: "Phone number is required for pairing code authentication" });
 		    }
 
-		    // Remove all non-digit characters from phone number
 		    phoneNumber = phoneNumber.replace(/\D/g, '');
 
-		    // Validate phone number has digits
 		    if (phoneNumber.length < 10) {
 		        return res.json({ status: 'error', message: "Invalid phone number format. Please provide a valid phone number without + or special characters" });
 		    }
 
-		    try {
-		        // Request pairing code from Baileys (v6.7.21+ feature)
-		        client.paircode = await client.requestPairingCode(phoneNumber);
-		        console.log('Pairing code generated for', phoneNumber + ':', (client.paircode.match(/.{1,4}/g)).join('-'));
-		    } catch (error) {
-		        console.error('Error generating pairing code:', error);
-		        return res.json({ status: 'error', message: "Failed to generate pairing code. Please try again or use QR code authentication." });
+		    const waitForSocketReady = async (socket) => {
+		        for (let i = 0; i < 20; i++) {
+		            const wsState = socket?.ws?.readyState ?? socket?.ws?.socket?._readyState;
+		            if (wsState === 1 || socket?.qrcode !== undefined) {
+		                return true;
+		            }
+		            await Common.sleep(1000);
+		        }
+		        return false;
+		    };
+
+		    let pairingError = null;
+
+		    for (let attempt = 1; attempt <= 3; attempt++) {
+		        try {
+		            client = sessions[instance_id] || client;
+
+		            const ready = await waitForSocketReady(client);
+		            if (!ready) {
+		                throw new Error("WhatsApp socket is not ready yet");
+		            }
+
+		            client.paircode = undefined;
+		            client.paircode = await client.requestPairingCode(phoneNumber);
+		            console.log('Pairing code generated for', phoneNumber + ':', (client.paircode.match(/.{1,4}/g)).join('-'));
+		            pairingError = null;
+		            break;
+		        } catch (error) {
+		            pairingError = error;
+		            console.error(`Error generating pairing code (attempt ${attempt}/3):`, error);
+
+		            const isConnectionClosed = `${error?.message || ''}`.includes('Connection Closed');
+		            if (attempt < 3 && isConnectionClosed) {
+		                try {
+		                    delete sessions[instance_id];
+		                    client = await WAZIPER.session(instance_id, true);
+		                } catch (refreshError) {
+		                    console.error(`Failed to refresh session for pairing retry ${attempt}:`, refreshError.message);
+		                }
+		                await Common.sleep(2000);
+		                continue;
+		            }
+		        }
+		    }
+
+		    if (pairingError) {
+		        for (let i = 0; i < 15; i++) {
+		            if (client?.qrcode !== undefined) {
+		                break;
+		            }
+		            await Common.sleep(1000);
+		        }
+
+		        if (client?.qrcode) {
+		            const qrCodeImage = qrimg.imageSync(client.qrcode, { type: 'png' });
+		            return res.json({
+		                status: 'success',
+		                message: "Pairing code unavailable. Use QR code authentication.",
+		                code: null,
+		                fallback: 'qrcode',
+		                base64: 'data:image/png;base64,' + qrCodeImage.toString('base64')
+		            });
+		        }
+
+		        return res.json({
+		            status: 'error',
+		            message: "Failed to generate pairing code. Please try again or use QR code authentication."
+		        });
 		    }
 		}
 
