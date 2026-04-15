@@ -27,6 +27,39 @@ class ServerSyncService {
   }
 
   Future<String?> syncTemplate(ButtonTemplateModel template) async {
+    if (template.templateType == TemplateLibraryType.list) {
+      final response = await ApiClient.post('api/sync_list_templates', {
+        'access_token': ApiClient.waziparAccessToken,
+        'name': template.name,
+        'title': template.title,
+        'caption': template.caption,
+        'footer': template.footer,
+        'button_text': template.listButtonText,
+        'sections': template.sections
+            .map(
+              (section) => {
+                'title': section.title,
+                'rows': section.rows
+                    .map(
+                      (row) => {
+                        'id': row.id,
+                        'title': row.title,
+                        'description': row.description,
+                      },
+                    )
+                    .toList(),
+              },
+            )
+            .toList(),
+      });
+
+      if (response['status'] != 'success') {
+        throw Exception(response['message'] ?? 'Failed to sync list template');
+      }
+
+      return response['data']?['server_template_id']?.toString();
+    }
+
     final response = await ApiClient.post('api/sync_templates', {
       'access_token': ApiClient.waziparAccessToken,
       'name': template.name,
@@ -88,6 +121,31 @@ class ServerSyncService {
 
     if (response['status'] != 'success') {
       throw Exception(response['message'] ?? 'Failed to send message');
+    }
+
+    return response;
+  }
+
+  Future<Map<String, dynamic>> sendMediaMessage({
+    required String instanceId,
+    required String number,
+    required String type,
+    required String mediaUrl,
+    String caption = '',
+    String filename = '',
+  }) async {
+    final response = await ApiClient.post('api/send', {
+      'access_token': ApiClient.waziparAccessToken,
+      'instance_id': instanceId,
+      'number': number,
+      'type': type,
+      'message': caption,
+      'media_url': mediaUrl,
+      'filename': filename,
+    });
+
+    if (response['status'] != 'success') {
+      throw Exception(response['message'] ?? 'Failed to send media message');
     }
 
     return response;

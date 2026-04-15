@@ -1,5 +1,6 @@
 import 'package:autoreply/data/models/button_template_model.dart';
 import 'package:autoreply/data/models/contact_group_model.dart';
+import 'package:autoreply/features/campaigns/models/campaign_draft_model.dart';
 import 'package:autoreply/features/sync/services/server_sync_service.dart';
 
 class CampaignSendResult {
@@ -75,6 +76,49 @@ class CampaignSendService {
           instanceId: instanceId,
           number: number,
           templateId: templateId,
+        );
+        sent++;
+      } catch (_) {
+        failedNumbers.add(number);
+      }
+
+      if (index < numbers.length - 1 && delaySeconds > 0) {
+        await Future<void>.delayed(Duration(seconds: delaySeconds));
+      }
+    }
+
+    return CampaignSendResult(
+      total: numbers.length,
+      sent: sent,
+      failedNumbers: failedNumbers,
+      instanceId: instanceId,
+    );
+  }
+
+  Future<CampaignSendResult> sendMediaMessage({
+    required ContactGroupModel group,
+    required CampaignMediaType mediaType,
+    required String mediaUrl,
+    required String caption,
+    required String filename,
+    required String countryCode,
+    required int delaySeconds,
+  }) async {
+    final instanceId = await _syncService.getActiveInstanceId();
+    final numbers = _normalizeNumbers(group.contacts, countryCode);
+    final failedNumbers = <String>[];
+    var sent = 0;
+
+    for (var index = 0; index < numbers.length; index++) {
+      final number = numbers[index];
+      try {
+        await _syncService.sendMediaMessage(
+          instanceId: instanceId,
+          number: number,
+          type: mediaType.name,
+          mediaUrl: mediaUrl,
+          caption: caption,
+          filename: filename,
         );
         sent++;
       } catch (_) {

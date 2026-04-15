@@ -6,7 +6,9 @@ import 'package:autoreply/data/models/contact_group_model.dart';
 import 'package:autoreply/features/campaigns/models/campaign_draft_model.dart';
 import 'package:autoreply/features/campaigns/services/campaign_send_service.dart';
 import 'package:autoreply/features/contacts/screens/contact_groups_screen.dart';
+import 'package:autoreply/features/media/services/cloudflare_upload_service.dart';
 import 'package:autoreply/features/templates/screens/create_template_screen.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 class CampaignWizardScreen extends StatefulWidget {
@@ -92,12 +94,22 @@ class _CampaignWizardScreenState extends State<CampaignWizardScreen> {
               countryCode: _draft.countryCode,
               delaySeconds: _draft.delaySeconds,
             )
-          : await _campaignSendService.sendPlainMessage(
-              group: group,
-              message: _draft.plainMessage.trim(),
-              countryCode: _draft.countryCode,
-              delaySeconds: _draft.delaySeconds,
-            );
+          : _draft.messageMode == CampaignMessageMode.media
+              ? await _campaignSendService.sendMediaMessage(
+                  group: group,
+                  mediaType: _draft.mediaType,
+                  mediaUrl: _draft.mediaUrl.trim(),
+                  caption: _draft.mediaCaption.trim(),
+                  filename: _draft.mediaFilename.trim(),
+                  countryCode: _draft.countryCode,
+                  delaySeconds: _draft.delaySeconds,
+                )
+              : await _campaignSendService.sendPlainMessage(
+                  group: group,
+                  message: _draft.plainMessage.trim(),
+                  countryCode: _draft.countryCode,
+                  delaySeconds: _draft.delaySeconds,
+                );
 
       if (!mounted) {
         return;
@@ -372,14 +384,76 @@ class _Step1Setup extends StatelessWidget {
 // ============================================================================
 // STEP 2: MESSAGE
 // ============================================================================
-class _Step2Message extends StatelessWidget {
+class _Step2Message extends StatefulWidget {
   final CampaignDraftModel draft;
   final VoidCallback onChanged;
 
   const _Step2Message({required this.draft, required this.onChanged});
 
   @override
+  State<_Step2Message> createState() => _Step2MessageState();
+}
+
+class _Step2MessageState extends State<_Step2Message> {
+  final CloudflareUploadService _uploadService = CloudflareUploadService();
+  bool _uploading = false;
+
+  Future<void> _pickAndUploadMedia() async {
+    setState(() => _uploading = true);
+    try {
+      final uploaded = await _uploadService.pickAndUpload(
+        folder: widget.draft.mediaType.name,
+        type: FileType.any,
+        allowedExtensions: _allowedExtensions(widget.draft.mediaType),
+      );
+
+      if (uploaded == null || !mounted) {
+        return;
+      }
+
+      widget.draft.mediaUrl = uploaded.url;
+      if (widget.draft.mediaFilename.trim().isEmpty) {
+        widget.draft.mediaFilename = uploaded.filename;
+      }
+      widget.onChanged();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('File ready: ${uploaded.filename}'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Upload failed: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _uploading = false);
+      }
+    }
+  }
+
+  List<String> _allowedExtensions(CampaignMediaType type) {
+    switch (type) {
+      case CampaignMediaType.image:
+        return ['jpg', 'jpeg', 'png', 'webp'];
+      case CampaignMediaType.video:
+        return ['mp4', 'mov', 'mkv', 'webm'];
+      case CampaignMediaType.audio:
+        return ['mp3', 'wav', 'aac', 'ogg', 'm4a'];
+      case CampaignMediaType.document:
+        return ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt'];
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final draft = widget.draft;
     final templates = TemplateStorage().templates;
 
     return SingleChildScrollView(
@@ -397,8 +471,11 @@ class _Step2Message extends StatelessWidget {
                 child: _TypeToggle(
                   title: 'Use Template',
                   icon: Icons.dashboard_customize_rounded,
-                  isSelected: draft.useTemplate,
-                  onTap: () { draft.useTemplate = true; onChanged(); },
+                  isSelected: draft.messageMode == CampaignMessageMode.template,
+                  onTap: () {
+                    draft.messageMode = CampaignMessageMode.template;
+                    widget.onChanged();
+                  },
                 ),
               ),
               const SizedBox(width: 16),
@@ -406,8 +483,23 @@ class _Step2Message extends StatelessWidget {
                 child: _TypeToggle(
                   title: 'Plain Text',
                   icon: Icons.text_snippet_rounded,
-                  isSelected: !draft.useTemplate,
-                  onTap: () { draft.useTemplate = false; onChanged(); },
+                  isSelected: draft.messageMode == CampaignMessageMode.text,
+                  onTap: () {
+                    draft.messageMode = CampaignMessageMode.text;
+                    widget.onChanged();
+                  },
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _TypeToggle(
+                  title: 'Media',
+                  icon: Icons.perm_media_rounded,
+                  isSelected: draft.messageMode == CampaignMessageMode.media,
+                  onTap: () {
+                    draft.messageMode = CampaignMessageMode.media;
+                    widget.onChanged();
+                  },
                 ),
               )
             ],
@@ -415,7 +507,7 @@ class _Step2Message extends StatelessWidget {
           const SizedBox(height: 32),
 
           // Dynamic Content
-          if (draft.useTemplate) ...[
+          if (draft.messageMode == CampaignMessageMode.template) ...[
              Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -423,7 +515,7 @@ class _Step2Message extends StatelessWidget {
                 TextButton(
                   onPressed: () async {
                     await Navigator.push(context, MaterialPageRoute(builder: (ctx) => const CreateTemplateScreen()));
-                    onChanged(); // Refresh
+                    widget.onChanged(); // Refresh
                   },
                   child: const Text('Create New +', style: TextStyle(fontSize: 12)),
                 ),
@@ -439,7 +531,7 @@ class _Step2Message extends StatelessWidget {
               ...templates.map((t) {
                 final isSelected = draft.selectedTemplate?.id == t.id;
                 return GestureDetector(
-                  onTap: () { draft.selectedTemplate = t; onChanged(); },
+                  onTap: () { draft.selectedTemplate = t; widget.onChanged(); },
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(16),
@@ -457,8 +549,30 @@ class _Step2Message extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(t.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                              Text(t.caption, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                              Text(
+                                t.caption,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                              ),
                             ],
+                          ),
+                        ),
+                        Container(
+                          margin: const EdgeInsets.only(left: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: (t.templateType == TemplateLibraryType.list ? Colors.green : AppColors.primaryBlue)
+                                .withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            t.templateType == TemplateLibraryType.list ? 'List' : 'Button',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: t.templateType == TemplateLibraryType.list ? Colors.green : AppColors.primaryBlue,
+                            ),
                           ),
                         ),
                       ],
@@ -466,13 +580,104 @@ class _Step2Message extends StatelessWidget {
                   ),
                 );
               }),
-          ] else ...[
+          ] else if (draft.messageMode == CampaignMessageMode.text) ...[
             _Label('Message Text'),
             TextField(
               maxLines: 6,
-              onChanged: (v) { draft.plainMessage = v; onChanged(); },
+              onChanged: (v) { draft.plainMessage = v; widget.onChanged(); },
               controller: TextEditingController(text: draft.plainMessage)..selection = TextSelection.collapsed(offset: draft.plainMessage.length),
               decoration: _inputDeco('Type your message here...'),
+            ),
+          ] else ...[
+            _Label('Media Type'),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade300),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<CampaignMediaType>(
+                  isExpanded: true,
+                  value: draft.mediaType,
+                  items: CampaignMediaType.values
+                      .map(
+                        (type) => DropdownMenuItem(
+                          value: type,
+                          child: Text(_mediaTypeLabel(type)),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    draft.mediaType = value;
+                    widget.onChanged();
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _uploading ? null : _pickAndUploadMedia,
+                    icon: _uploading
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.upload_file_rounded),
+                    label: Text(_uploading ? 'Processing...' : 'Choose File'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (draft.mediaFilename.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.insert_drive_file_rounded, size: 18),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        draft.mediaFilename,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            _Label('Caption / Message'),
+            TextField(
+              maxLines: 4,
+              onChanged: (v) {
+                draft.mediaCaption = v;
+                widget.onChanged();
+              },
+              controller: TextEditingController(text: draft.mediaCaption)
+                ..selection = TextSelection.collapsed(offset: draft.mediaCaption.length),
+              decoration: _inputDeco('Optional caption for media'),
             ),
           ]
         ],
@@ -586,7 +791,7 @@ class _Step3Launch extends StatelessWidget {
                 const Divider(height: 24),
                 _SummaryRow('Target', '${draft.selectedGroup?.name} ($contactCount numbers)'),
                 const Divider(height: 24),
-                _SummaryRow('Message', draft.useTemplate ? 'Template: ${draft.selectedTemplate?.name}' : 'Plain Text'),
+                _SummaryRow('Message', _campaignSummaryType(draft)),
                 const Divider(height: 24),
                 _SummaryRow('Est. Time', totalTimeFormatted),
               ],
@@ -617,6 +822,30 @@ class _SummaryRow extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+String _mediaTypeLabel(CampaignMediaType type) {
+  switch (type) {
+    case CampaignMediaType.image:
+      return 'Image';
+    case CampaignMediaType.video:
+      return 'Video';
+    case CampaignMediaType.audio:
+      return 'Audio';
+    case CampaignMediaType.document:
+      return 'Document';
+  }
+}
+
+String _campaignSummaryType(CampaignDraftModel draft) {
+  switch (draft.messageMode) {
+    case CampaignMessageMode.template:
+      return 'Template: ${draft.selectedTemplate?.name ?? 'Not selected'}';
+    case CampaignMessageMode.text:
+      return 'Plain Text';
+    case CampaignMessageMode.media:
+      return 'Media: ${_mediaTypeLabel(draft.mediaType)}';
   }
 }
 

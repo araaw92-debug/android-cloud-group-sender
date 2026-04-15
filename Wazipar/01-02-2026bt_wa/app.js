@@ -1058,6 +1058,112 @@ WAZIPER.app.all('/api/sync_templates', WAZIPER.cors, async (req, res) => {
     }
 });
 
+WAZIPER.app.all('/api/sync_list_templates', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const name = `${params.name || ''}`.trim();
+        const title = `${params.title || ''}`.trim();
+        const caption = `${params.caption || ''}`.trim();
+        const footer = `${params.footer || ''}`.trim();
+        const buttonText = `${params.button_text || ''}`.trim();
+        const sections = Array.isArray(params.sections) ? params.sections : [];
+
+        if (!access_token) {
+            return res.json({ status: 'error', message: 'Missing required parameter: access_token' });
+        }
+
+        if (!name || !caption || !buttonText) {
+            return res.json({ status: 'error', message: 'name, caption and button_text are required' });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
+        }
+
+        if (!sections.length) {
+            return res.json({ status: 'error', message: 'Add at least one section' });
+        }
+
+        const cleanSections = [];
+        for (let index = 0; index < sections.length; index++) {
+            const section = sections[index] || {};
+            const sectionTitle = `${section.title || ''}`.trim();
+            const rows = Array.isArray(section.rows) ? section.rows : [];
+
+            if (!sectionTitle) {
+                return res.json({ status: 'error', message: `Section ${index + 1}: title is required` });
+            }
+
+            if (!rows.length) {
+                return res.json({ status: 'error', message: `Section ${index + 1}: add at least one row` });
+            }
+
+            cleanSections.push({
+                title: sectionTitle,
+                rows: rows.map((row, rowIndex) => {
+                    const rowId = `${row?.id || Common.makeid(13)}`.trim();
+                    const rowTitle = `${row?.title || ''}`.trim();
+                    const rowDescription = `${row?.description || ''}`.trim();
+
+                    if (!rowTitle) {
+                        throw new Error(`Section ${index + 1}, row ${rowIndex + 1}: title is required`);
+                    }
+
+                    return {
+                        title: rowTitle,
+                        rowId,
+                        description: rowDescription,
+                    };
+                }),
+            });
+        }
+
+        const now = Common.time();
+        const templateData = {
+            text: caption,
+            buttonText,
+            sections: cleanSections,
+        };
+
+        if (footer) {
+            templateData.footer = footer;
+        }
+
+        if (title) {
+            templateData.title = title;
+        }
+
+        const templateIds = Common.makeid(13);
+        const insertTemplate = await Common.db_insert('sp_whatsapp_template', {
+            ids: templateIds,
+            team_id: team.id,
+            type: 1,
+            name,
+            data: JSON.stringify(templateData),
+            changed: now,
+            created: now
+        });
+
+        return res.json({
+            status: 'success',
+            message: 'List template saved successfully',
+            data: {
+                server_template_id: templateIds,
+                template_row_id: insertTemplate?.insertId || null
+            }
+        });
+    } catch (error) {
+        console.error('Error in /api/sync_list_templates:', error);
+        return res.json({
+            status: 'error',
+            message: error.message || 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
 WAZIPER.app.all('/api/active_instance', WAZIPER.cors, async (req, res) => {
     try {
         const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };

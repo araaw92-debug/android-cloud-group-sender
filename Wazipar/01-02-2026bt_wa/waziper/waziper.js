@@ -915,12 +915,23 @@ const WAZIPER = {
 								// Fetch and cache group metadata if new
 								if (newGroup) {
 									await WA.groupMetadata(chat_id).then(async (group) => {
+										const currentUserId = WA?.user?.id || '';
+										const currentParticipant = Array.isArray(group.participants)
+											? group.participants.find((participant) => participant.id === currentUserId)
+											: null;
+										const userIsAdmin = currentParticipant?.admin === 'admin' || currentParticipant?.admin === 'superadmin';
+										const userIsOwner = group.owner === currentUserId || group.subjectOwner === currentUserId;
 										sessions[instance_id].groups.push({
 											id: group.id,
 											name: group.subject,
 											size: group.size,
 											desc: group.desc,
-											participants: group.participants
+											participants: group.participants,
+											announce: group.announce === true,
+											userIsAdmin: userIsAdmin || userIsOwner,
+											isCommunity: group.isCommunity === true,
+											isCommunityAnnounce: group.isCommunityAnnounce === true,
+											linkedParent: group.linkedParent || null
 										});
 									}).catch((err) => {
 										// Silently handle errors (e.g., group not found, no permission)
@@ -1435,11 +1446,59 @@ const WAZIPER = {
 
 	get_groups: async function (instance_id, res) {
 		var client = sessions[instance_id];
-		if (client != undefined && client.groups != undefined) {
-			res.json({ status: 'success', message: 'Success', data: client.groups });
-		} else {
-			res.json({ status: 'success', message: 'Success', data: [] });
+		if (client == undefined) {
+			return res.json({ status: 'success', message: 'Success', data: [] });
 		}
+
+		try {
+			const groupMap = new Map();
+			const currentUserId = client?.user?.id || '';
+
+			const addGroups = (groupsMap) => {
+				Object.values(groupsMap || {}).forEach((group) => {
+					if (!group || !group.id) return;
+					const currentParticipant = Array.isArray(group.participants)
+						? group.participants.find((participant) => participant.id === currentUserId)
+						: null;
+					const userIsAdmin = currentParticipant?.admin === 'admin' || currentParticipant?.admin === 'superadmin';
+					const userIsOwner = group.owner === currentUserId || group.subjectOwner === currentUserId;
+					groupMap.set(group.id, {
+						id: group.id,
+						name: group.subject || '',
+						size: group.size || (Array.isArray(group.participants) ? group.participants.length : 0),
+						desc: group.desc || '',
+						participants: group.participants || [],
+						announce: group.announce === true,
+						userIsAdmin: userIsAdmin || userIsOwner,
+						isCommunity: group.isCommunity === true,
+						isCommunityAnnounce: group.isCommunityAnnounce === true,
+						linkedParent: group.linkedParent || null
+					});
+				});
+			};
+
+			if (typeof client.groupFetchAllParticipating === 'function') {
+				addGroups(await client.groupFetchAllParticipating());
+			}
+
+			if (typeof client.communityFetchAllParticipating === 'function') {
+				addGroups(await client.communityFetchAllParticipating());
+			}
+
+			const groups = Array.from(groupMap.values());
+			if (groups.length > 0) {
+				client.groups = groups;
+				return res.json({ status: 'success', message: 'Success', data: groups });
+			}
+		} catch (error) {
+			console.log('[Groups] fetch participating groups failed:', error.message);
+		}
+
+		if (client.groups != undefined) {
+			return res.json({ status: 'success', message: 'Success', data: client.groups });
+		}
+
+		res.json({ status: 'success', message: 'Success', data: [] });
 	},
 
 	bulk_messaging: async function () {

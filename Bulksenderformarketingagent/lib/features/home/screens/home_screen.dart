@@ -2,14 +2,17 @@ import 'package:autoreply/core/models/card_data.dart';
 import 'package:autoreply/features/templates/screens/template_library_screen.dart';
 import 'package:autoreply/features/contacts/screens/contact_groups_screen.dart';
 import 'package:autoreply/features/whatsapp/screens/whatsapp_connect_screen.dart';
+import 'package:autoreply/features/whatsapp/screens/group_message_screen.dart';
+import 'package:autoreply/features/group_bulk_sender/screens/group_bulk_sender_screen.dart';
 import 'package:autoreply/features/whatsapp/services/whatsapp_api_service.dart';
 import 'package:autoreply/features/campaigns/screens/campaign_wizard_screen.dart';
 import 'package:autoreply/features/auth/google_auth/services/google_auth_service.dart';
 import 'package:autoreply/features/auth/google_auth/screens/google_sign_in_screen.dart';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 
 // ─────────────────────────────────────────────
-// HOME SCREEN with Drawer Toggle
+// HOME SCREEN with Premium Dashboard
 // ─────────────────────────────────────────────
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -25,6 +28,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late AnimationController _cardAnimController;
   late AnimationController _fabController;
   late AnimationController _drawerIconController;
+  late AnimationController _marqueeController;
   bool _isLoadingLinkedAccount = true;
   ActiveWhatsappInstance? _activeInstance;
   Map<String, String> _userInfo = {};
@@ -38,6 +42,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         vsync: this, duration: const Duration(milliseconds: 600));
     _drawerIconController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 350));
+    _marqueeController = AnimationController(
+        vsync: this, duration: const Duration(seconds: 8))
+      ..repeat();
     // Start animations after build
     Future.delayed(const Duration(milliseconds: 200), () {
       if (mounted) {
@@ -97,6 +104,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _cardAnimController.dispose();
     _fabController.dispose();
     _drawerIconController.dispose();
+    _marqueeController.dispose();
     super.dispose();
   }
 
@@ -125,7 +133,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
-      drawer: const AppDrawer(),
+      drawer: AppDrawer(userInfo: _userInfo, onSignOut: _handleSignOut),
       onDrawerChanged: (isOpen) {
         if (isOpen) {
           _drawerIconController.forward();
@@ -135,18 +143,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       },
       body: Stack(
         children: [
+          // Premium gradient background
           Container(
             decoration: const BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFF4A90D9),
-                  Color(0xFF357ABD),
-                  Color(0xFFEEF2F7),
-                  Color(0xFFF5F7FA),
+                  Color(0xFF667EEA),
+                  Color(0xFF764BA2),
+                  Color(0xFFF093FB),
                 ],
-                stops: [0.0, 0.3, 0.3, 1.0],
+                stops: [0.0, 0.5, 1.0],
               ),
             ),
           ),
@@ -154,8 +162,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             child: Column(
               children: [
                 _buildAppBar(),
-                const SizedBox(height: 8),
-                Expanded(child: _buildCardsSection()),
+                const SizedBox(height: 6),
+                Expanded(child: _buildDashboardContent()),
               ],
             ),
           ),
@@ -165,8 +173,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildAppBar() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
           DrawerToggleButton(
@@ -175,44 +183,75 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               _scaffoldKey.currentState?.openDrawer();
             },
           ),
-          const Spacer(),
-          const Text(
-            'BulkSender',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.5,
+          const SizedBox(width: 10),
+          // Marquee scrolling text
+          Expanded(
+            child: Container(
+              height: 36,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  width: 0.5,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: _MarqueeWidget(
+                  controller: _marqueeController,
+                  text: '🚀 ChatsFlow Marketing  •  Bulk Messaging  •  Smart Campaigns  •  WhatsApp Automation  •  ',
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 8),
+          // Notification bell
           Container(
+            width: 38,
+            height: 38,
             decoration: BoxDecoration(
-              color: const Color(0xFFFFFFFF).withValues(alpha: 0.15),
+              color: Colors.white.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.2),
+                width: 0.5,
+              ),
             ),
             child: IconButton(
-              icon: const Icon(Icons.notifications_outlined, color: Colors.white),
+              icon: const Icon(Icons.notifications_outlined, color: Colors.white, size: 20),
+              padding: EdgeInsets.zero,
               onPressed: () {},
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           // User Profile Menu
           PopupMenuButton<String>(
-            offset: const Offset(0, 50),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            offset: const Offset(0, 45),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            elevation: 8,
             child: Container(
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
-                color: const Color(0xFFFFFFFF).withValues(alpha: 0.15),
+                color: Colors.white.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.25),
+                  width: 0.5,
+                ),
               ),
-              padding: const EdgeInsets.all(8),
               child: _userInfo['photo']?.isNotEmpty == true
-                  ? CircleAvatar(
-                      radius: 16,
-                      backgroundImage: NetworkImage(_userInfo['photo']!),
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.network(
+                        _userInfo['photo']!,
+                        width: 38,
+                        height: 38,
+                        fit: BoxFit.cover,
+                      ),
                     )
-                  : const Icon(Icons.account_circle, color: Colors.white, size: 32),
+                  : const Icon(Icons.account_circle, color: Colors.white, size: 24),
             ),
             itemBuilder: (context) => [
               PopupMenuItem(
@@ -222,11 +261,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   children: [
                     Text(
                       _userInfo['name'] ?? 'User',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                     ),
                     Text(
                       _userInfo['email'] ?? '',
-                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
                     ),
                   ],
                 ),
@@ -236,9 +275,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 value: 'profile',
                 child: Row(
                   children: [
-                    Icon(Icons.person_outline),
-                    SizedBox(width: 12),
-                    Text('Profile'),
+                    Icon(Icons.person_outline, size: 18),
+                    SizedBox(width: 10),
+                    Text('Profile', style: TextStyle(fontSize: 13)),
                   ],
                 ),
               ),
@@ -246,9 +285,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 value: 'settings',
                 child: Row(
                   children: [
-                    Icon(Icons.settings_outlined),
-                    SizedBox(width: 12),
-                    Text('Settings'),
+                    Icon(Icons.settings_outlined, size: 18),
+                    SizedBox(width: 10),
+                    Text('Settings', style: TextStyle(fontSize: 13)),
                   ],
                 ),
               ),
@@ -257,9 +296,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 value: 'signout',
                 child: Row(
                   children: [
-                    Icon(Icons.logout, color: Colors.red),
-                    SizedBox(width: 12),
-                    Text('Sign Out', style: TextStyle(color: Colors.red)),
+                    Icon(Icons.logout, color: Colors.red, size: 18),
+                    SizedBox(width: 10),
+                    Text('Sign Out', style: TextStyle(color: Colors.red, fontSize: 13)),
                   ],
                 ),
               ),
@@ -275,7 +314,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildCardsSection() {
+  Widget _buildDashboardContent() {
     final linkedSubtitle = _isLoadingLinkedAccount
         ? 'Checking linked WhatsApp...'
         : _activeInstance != null
@@ -294,44 +333,65 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       delay: 0,
     );
 
-    final gridCards = [
+    // Section 1 - Messaging Tools
+    final messagingCards = [
       CardData(
-        title: 'Contact List',
-        subtitle: 'Manage contacts',
-        icon: Icons.contacts_rounded,
-        gradientColors: [const Color(0xFF4285F4), const Color(0xFF1A73E8)],
-        iconBgColor: const Color(0xFF4285F4),
+        title: 'Send Message',
+        subtitle: 'Bulk sender',
+        icon: Icons.send_rounded,
+        gradientColors: [const Color(0xFF667EEA), const Color(0xFF764BA2)],
+        iconBgColor: const Color(0xFF667EEA),
         delay: 100,
+      ),
+      CardData(
+        title: 'Group Message',
+        subtitle: 'Send to groups',
+        icon: Icons.groups_rounded,
+        gradientColors: [const Color(0xFF11998E), const Color(0xFF38EF7D)],
+        iconBgColor: const Color(0xFF11998E),
+        delay: 200,
+      ),
+      CardData(
+        title: 'Group Sender',
+        subtitle: 'Multi-group',
+        icon: Icons.hub_rounded,
+        gradientColors: [const Color(0xFFF093FB), const Color(0xFFF5576C)],
+        iconBgColor: const Color(0xFFF093FB),
+        delay: 300,
+      ),
+    ];
+
+    // Section 2 - Management Tools
+    final managementCards = [
+      CardData(
+        title: 'Contacts',
+        subtitle: 'Manage list',
+        icon: Icons.contacts_rounded,
+        gradientColors: [const Color(0xFF4FACFE), const Color(0xFF00F2FE)],
+        iconBgColor: const Color(0xFF4FACFE),
+        delay: 400,
       ),
       CardData(
         title: 'Templates',
         subtitle: 'Message templates',
         icon: Icons.description_rounded,
-        gradientColors: [const Color(0xFFFF9800), const Color(0xFFE65100)],
-        iconBgColor: const Color(0xFFFF9800),
-        delay: 200,
-      ),
-      CardData(
-        title: 'Send Message',
-        subtitle: 'Bulk sender',
-        icon: Icons.send_rounded,
-        gradientColors: [const Color(0xFF2196F3), const Color(0xFF0D47A1)],
-        iconBgColor: const Color(0xFF2196F3),
-        delay: 300,
+        gradientColors: [const Color(0xFFFA709A), const Color(0xFFFEE140)],
+        iconBgColor: const Color(0xFFFA709A),
+        delay: 500,
       ),
       CardData(
         title: 'Settings',
-        subtitle: 'App settings',
+        subtitle: 'App config',
         icon: Icons.settings_rounded,
-        gradientColors: [const Color(0xFF9C27B0), const Color(0xFF6A1B9A)],
-        iconBgColor: const Color(0xFF9C27B0),
-        delay: 400,
+        gradientColors: [const Color(0xFFA18CD1), const Color(0xFFFBC2EB)],
+        iconBgColor: const Color(0xFFA18CD1),
+        delay: 600,
       ),
     ];
 
     return Container(
       decoration: const BoxDecoration(
-        color: Color(0xFFF5F7FA),
+        color: Color(0xFFE8EEF5), // Slightly darker blue-grey to make white cards pop
         borderRadius: BorderRadius.only(
             topLeft: Radius.circular(28), topRight: Radius.circular(28)),
       ),
@@ -339,76 +399,316 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         borderRadius: const BorderRadius.only(
             topLeft: Radius.circular(28), topRight: Radius.circular(28)),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+          padding: const EdgeInsets.fromLTRB(0, 20, 0, 24),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AnimatedCardWrapper(
-                controller: _cardAnimController,
-                delay: connectWhatsApp.delay,
-                child: FeatureCardWidget(
-                  data: connectWhatsApp,
-                  onTap: () async {
-                    final connected = await Navigator.push<bool>(
-                      context,
-                      MaterialPageRoute(builder: (context) => const WhatsappConnectScreen()),
-                    );
-
-                    await _loadLinkedWhatsapp();
-
-                    if (connected == true && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            _activeInstance?.linkedNumber != null
-                                ? 'WhatsApp connected: ${_activeInstance!.linkedNumber}'
-                                : 'WhatsApp connected successfully',
-                          ),
-                          backgroundColor: Color(0xFF25D366),
-                          behavior: SnackBarBehavior.floating,
-                        ),
+              // WhatsApp Connect Card (full width)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: AnimatedCardWrapper(
+                  controller: _cardAnimController,
+                  delay: connectWhatsApp.delay,
+                  child: _WhatsAppConnectCard(
+                    data: connectWhatsApp,
+                    isLoading: _isLoadingLinkedAccount,
+                    onTap: () async {
+                      final connected = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(builder: (context) => const WhatsappConnectScreen()),
                       );
-                    }
-                  },
+
+                      await _loadLinkedWhatsapp();
+
+                      if (connected == true && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              _activeInstance?.linkedNumber != null
+                                  ? 'WhatsApp connected: ${_activeInstance!.linkedNumber}'
+                                  : 'WhatsApp connected successfully',
+                            ),
+                            backgroundColor: const Color(0xFF25D366),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      }
+                    },
+                  ),
                 ),
               ),
-              const SizedBox(height: 4),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  childAspectRatio: 0.95,
-                ),
-                itemCount: gridCards.length,
-                itemBuilder: (context, index) {
-                  return AnimatedCardWrapper(
-                    controller: _cardAnimController,
-                    delay: gridCards[index].delay,
-                    child: GridFeatureCardWidget(
-                      data: gridCards[index],
-                      onTap: () {
-                        if (index == 1) { // Templates
-                           Navigator.push(context, MaterialPageRoute(builder: (context) => const TemplateLibraryScreen()));
-                        } else if (index == 0) { // Contact List
-                           Navigator.push(context, MaterialPageRoute(builder: (context) => const ContactGroupsScreen()));
-                        } else if (index == 2) { // Send Message
-                           Navigator.push(context, MaterialPageRoute(builder: (context) => const CampaignWizardScreen()));
-                        }
-                      },
-                    ),
-                  );
-                },
-              ),
+              const SizedBox(height: 22),
+              // Section 1: Messaging
+              _buildSectionHeader('📨  Messaging', 'Send messages & campaigns'),
+              const SizedBox(height: 10),
+              _buildHorizontalCardRow(messagingCards, sectionIndex: 0),
+              const SizedBox(height: 22),
+              // Section 2: Management
+              _buildSectionHeader('⚙️  Management', 'Contacts, templates & more'),
+              const SizedBox(height: 10),
+              _buildHorizontalCardRow(managementCards, sectionIndex: 1),
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _buildSectionHeader(String title, String subtitle) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF1A1D26),
+              letterSpacing: 0.3,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: 11,
+              color: Colors.grey.shade500,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHorizontalCardRow(List<CardData> cards, {required int sectionIndex}) {
+    return SizedBox(
+      height: 128,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        itemCount: cards.length,
+        itemBuilder: (context, index) {
+          return Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: AnimatedCardWrapper(
+              controller: _cardAnimController,
+              delay: cards[index].delay,
+              child: _CompactFeatureCard(
+                data: cards[index],
+                onTap: () => _handleCardTap(sectionIndex, index),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _handleCardTap(int sectionIndex, int index) {
+    if (sectionIndex == 0) {
+      // Messaging section
+      switch (index) {
+        case 0: // Send Message
+          Navigator.push(context, MaterialPageRoute(builder: (context) => const CampaignWizardScreen()));
+          break;
+        case 1: // Group Message
+          Navigator.push(context, MaterialPageRoute(builder: (context) => const GroupMessageScreen()));
+          break;
+        case 2: // Group Sender
+          Navigator.push(context, MaterialPageRoute(builder: (context) => const GroupBulkSenderScreen()));
+          break;
+      }
+    } else if (sectionIndex == 1) {
+      // Management section
+      switch (index) {
+        case 0: // Contacts
+          Navigator.push(context, MaterialPageRoute(builder: (context) => const ContactGroupsScreen()));
+          break;
+        case 1: // Templates
+          Navigator.push(context, MaterialPageRoute(builder: (context) => const TemplateLibraryScreen()));
+          break;
+        case 2: // Settings
+          break;
+      }
+    }
+  }
+
+  Widget _buildQuickStats() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.2),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF667EEA).withValues(alpha: 0.4),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.analytics_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 8),
+              const Text(
+                'Quick Overview',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'Today',
+                  style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _buildStatItem('Messages', '0', Icons.message_rounded),
+              const SizedBox(width: 16),
+              _buildStatItem('Contacts', '0', Icons.people_rounded),
+              const SizedBox(width: 16),
+              _buildStatItem('Campaigns', '0', Icons.campaign_rounded),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatItem(String label, String value, IconData icon) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: Colors.white.withValues(alpha: 0.9), size: 18),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.8),
+                fontSize: 9,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
+// ─────────────────────────────────────────────
+// MARQUEE WIDGET
+// ─────────────────────────────────────────────
+class _MarqueeWidget extends StatelessWidget {
+  final AnimationController controller;
+  final String text;
+
+  const _MarqueeWidget({required this.controller, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final textStyle = TextStyle(
+      color: Colors.white.withValues(alpha: 0.95),
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      letterSpacing: 0.3,
+      height: 1.0,
+    );
+
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, child) {
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final textPainter = TextPainter(
+              text: TextSpan(
+                text: text,
+                style: textStyle,
+              ),
+              maxLines: 1,
+              textDirection: TextDirection.ltr,
+            )..layout();
+            final textWidth = textPainter.width;
+            final totalWidth = textWidth + constraints.maxWidth;
+            final offset = constraints.maxWidth - (controller.value * totalWidth);
+
+            return ClipRect(
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: offset,
+                    top: 0,
+                    bottom: 0,
+                    child: SizedBox(
+                      width: textWidth,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          text,
+                          style: textStyle,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.clip,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+// ─────────────────────────────────────────────
+// DRAWER TOGGLE BUTTON
+// ─────────────────────────────────────────────
 class DrawerToggleButton extends StatelessWidget {
   final AnimationController controller;
   final VoidCallback onTap;
@@ -420,98 +720,290 @@ class DrawerToggleButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 44,
-        height: 44,
+        width: 40,
+        height: 40,
         decoration: BoxDecoration(
-          color: const Color(0xFFFFFFFF).withValues(alpha: 0.15),
+          color: Colors.white.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.2),
+            width: 0.5,
+          ),
         ),
         child: AnimatedIcon(
           icon: AnimatedIcons.menu_close,
           progress: controller,
           color: Colors.white,
-          size: 26,
+          size: 22,
         ),
       ),
     );
   }
 }
 
+// ─────────────────────────────────────────────
+// PREMIUM DRAWER
+// ─────────────────────────────────────────────
 class AppDrawer extends StatelessWidget {
-  const AppDrawer({super.key});
+  final Map<String, String> userInfo;
+  final VoidCallback onSignOut;
+
+  const AppDrawer({super.key, required this.userInfo, required this.onSignOut});
 
   @override
   Widget build(BuildContext context) {
     return Drawer(
       backgroundColor: Colors.transparent,
-      child: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF4A90D9), Color(0xFF357ABD), Color(0xFF2C6BAE)]),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              const SizedBox(height: 20),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 60,
-                      height: 60,
+      elevation: 0,
+      child: ClipRRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF667EEA).withValues(alpha: 0.92),
+                  const Color(0xFF764BA2).withValues(alpha: 0.95),
+                  const Color(0xFF4A1A7A).withValues(alpha: 0.98),
+                ],
+              ),
+            ),
+            child: SafeArea(
+              child: Column(
+                children: [
+                  const SizedBox(height: 16),
+                  // Profile section
+                  _buildProfileSection(context),
+                  const SizedBox(height: 8),
+                  // Divider
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Container(
+                      height: 0.5,
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: const Color(0xFFFFFFFF).withValues(alpha: 0.6), width: 2),
-                        boxShadow: [
-                          BoxShadow(
-                              color: const Color(0xFF000000).withValues(alpha: 0.15),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4))
-                        ],
-                      ),
-                      child: const CircleAvatar(
-                        radius: 28,
-                        backgroundColor: Color(0xFF6BAEE0),
-                        child: Icon(Icons.person, color: Colors.white, size: 32),
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.white.withValues(alpha: 0.0),
+                            Colors.white.withValues(alpha: 0.3),
+                            Colors.white.withValues(alpha: 0.0),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
+                  ),
+                  const SizedBox(height: 8),
+                  // Menu items
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('User Name',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600)),
-                          Text('user@email.com',
-                              style: TextStyle(
-                                  color: const Color(0xFFFFFFFF).withValues(alpha: 0.7),
-                                  fontSize: 13)),
+                          _DrawerMenuItem(
+                            icon: Icons.dashboard_rounded,
+                            title: 'Dashboard',
+                            subtitle: 'Home screen',
+                            accentColor: const Color(0xFF4FACFE),
+                            onTap: () => Navigator.pop(context),
+                          ),
+                          _DrawerMenuItem(
+                            icon: Icons.campaign_rounded,
+                            title: 'Campaigns',
+                            subtitle: 'Manage campaigns',
+                            accentColor: const Color(0xFF38EF7D),
+                            onTap: () => Navigator.pop(context),
+                          ),
+                          const SizedBox(height: 6),
+                          _buildDrawerDivider(),
+                          const SizedBox(height: 6),
+                          _DrawerMenuItem(
+                            icon: Icons.privacy_tip_rounded,
+                            title: 'Privacy Policy',
+                            subtitle: 'View policy',
+                            accentColor: const Color(0xFFFBC2EB),
+                            onTap: () => Navigator.pop(context),
+                          ),
+                          _DrawerMenuItem(
+                            icon: Icons.info_rounded,
+                            title: 'About Us',
+                            subtitle: 'Know more',
+                            accentColor: const Color(0xFF00F2FE),
+                            onTap: () => Navigator.pop(context),
+                          ),
+                          _DrawerMenuItem(
+                            icon: Icons.mail_rounded,
+                            title: 'Contact Us',
+                            subtitle: 'Get in touch',
+                            accentColor: const Color(0xFFFA709A),
+                            onTap: () => Navigator.pop(context),
+                          ),
+                          _DrawerMenuItem(
+                            icon: Icons.share_rounded,
+                            title: 'Share App',
+                            subtitle: 'Tell your friends',
+                            accentColor: const Color(0xFFFEE140),
+                            onTap: () => Navigator.pop(context),
+                          ),
+                          _DrawerMenuItem(
+                            icon: Icons.star_rounded,
+                            title: 'Rate Us',
+                            subtitle: 'Give feedback',
+                            accentColor: const Color(0xFFFFD700),
+                            onTap: () => Navigator.pop(context),
+                          ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
+                  // Sign out + Version
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Column(
+                      children: [
+                        _buildDrawerDivider(),
+                        const SizedBox(height: 8),
+                        _DrawerMenuItem(
+                          icon: Icons.logout_rounded,
+                          title: 'Sign Out',
+                          subtitle: 'See you later',
+                          accentColor: const Color(0xFFFF6B6B),
+                          onTap: () {
+                            Navigator.pop(context);
+                            onSignOut();
+                          },
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'ChatsFlow Marketing v1.0.0',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.4),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProfileSection(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.15),
+            width: 0.5,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.5),
+                  width: 2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF764BA2).withValues(alpha: 0.4),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: userInfo['photo']?.isNotEmpty == true
+                  ? CircleAvatar(
+                      radius: 22,
+                      backgroundImage: NetworkImage(userInfo['photo']!),
+                    )
+                  : const CircleAvatar(
+                      radius: 22,
+                      backgroundColor: Color(0xFF9B7ADB),
+                      child: Icon(Icons.person, color: Colors.white, size: 24),
+                    ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    userInfo['name'] ?? 'User',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.2,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    userInfo['email'] ?? 'user@email.com',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.6),
+                      fontSize: 11,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF38EF7D).withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFF38EF7D).withValues(alpha: 0.4),
+                  width: 0.5,
                 ),
               ),
-              const SizedBox(height: 32),
-              _DrawerMenuItem(icon: Icons.privacy_tip_rounded, title: 'Privacy Policy', onTap: () => Navigator.pop(context)),
-              _DrawerMenuItem(icon: Icons.info_rounded, title: 'About Us', onTap: () => Navigator.pop(context)),
-              _DrawerMenuItem(icon: Icons.mail_rounded, title: 'Contact Us', onTap: () => Navigator.pop(context)),
-              _DrawerMenuItem(icon: Icons.share_rounded, title: 'Share App', onTap: () => Navigator.pop(context)),
-              _DrawerMenuItem(icon: Icons.star_rounded, title: 'Rate Us', onTap: () => Navigator.pop(context)),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text('Version 1.0.0',
-                    style: TextStyle(
-                        color: const Color(0xFFFFFFFF).withValues(alpha: 0.5), fontSize: 12)),
+              child: const Text(
+                'PRO',
+                style: TextStyle(
+                  color: Color(0xFF38EF7D),
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1,
+                ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrawerDivider() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Container(
+        height: 0.5,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              Colors.white.withValues(alpha: 0.0),
+              Colors.white.withValues(alpha: 0.2),
+              Colors.white.withValues(alpha: 0.0),
             ],
           ),
         ),
@@ -520,11 +1012,23 @@ class AppDrawer extends StatelessWidget {
   }
 }
 
+// ─────────────────────────────────────────────
+// DRAWER MENU ITEM
+// ─────────────────────────────────────────────
 class _DrawerMenuItem extends StatefulWidget {
   final IconData icon;
   final String title;
+  final String subtitle;
+  final Color accentColor;
   final VoidCallback onTap;
-  const _DrawerMenuItem({required this.icon, required this.title, required this.onTap});
+
+  const _DrawerMenuItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.accentColor,
+    required this.onTap,
+  });
 
   @override
   State<_DrawerMenuItem> createState() => _DrawerMenuItemState();
@@ -541,18 +1045,53 @@ class _DrawerMenuItemState extends State<_DrawerMenuItem> {
       onTapCancel: () => setState(() => _isHovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: _isHovered ? const Color(0xFFFFFFFF).withValues(alpha: 0.15) : Colors.transparent,
+          color: _isHovered
+              ? Colors.white.withValues(alpha: 0.15)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
           children: [
-            Icon(widget.icon, color: const Color(0xFFFFFFFF).withValues(alpha: 0.85), size: 22),
-            const SizedBox(width: 16),
-            Text(widget.title,
-                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: widget.accentColor.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(widget.icon, color: widget.accentColor, size: 17),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  Text(
+                    widget.subtitle,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.5),
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: Colors.white.withValues(alpha: 0.3),
+              size: 18,
+            ),
           ],
         ),
       ),
@@ -560,6 +1099,9 @@ class _DrawerMenuItemState extends State<_DrawerMenuItem> {
   }
 }
 
+// ─────────────────────────────────────────────
+// ANIMATED CARD WRAPPER
+// ─────────────────────────────────────────────
 class AnimatedCardWrapper extends StatelessWidget {
   final AnimationController controller;
   final int delay;
@@ -587,6 +1129,299 @@ class AnimatedCardWrapper extends StatelessWidget {
   }
 }
 
+// ─────────────────────────────────────────────
+// WHATSAPP CONNECT CARD
+// ─────────────────────────────────────────────
+class _WhatsAppConnectCard extends StatefulWidget {
+  final CardData data;
+  final bool isLoading;
+  final VoidCallback onTap;
+
+  const _WhatsAppConnectCard({
+    required this.data,
+    required this.isLoading,
+    required this.onTap,
+  });
+
+  @override
+  State<_WhatsAppConnectCard> createState() => _WhatsAppConnectCardState();
+}
+
+class _WhatsAppConnectCardState extends State<_WhatsAppConnectCard> with SingleTickerProviderStateMixin {
+  late AnimationController _scaleController;
+  bool _isPressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scaleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      lowerBound: 0.0,
+      upperBound: 0.03,
+    );
+  }
+
+  @override
+  void dispose() {
+    _scaleController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _scaleController,
+      builder: (context, child) {
+        return Transform.scale(scale: 1.0 - _scaleController.value, child: child);
+      },
+      child: GestureDetector(
+        onTapDown: (_) { _scaleController.forward(); setState(() => _isPressed = true); },
+        onTapUp: (_) { _scaleController.reverse(); setState(() => _isPressed = false); widget.onTap(); },
+        onTapCancel: () { _scaleController.reverse(); setState(() => _isPressed = false); },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: widget.data.gradientColors,
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.4),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: _isPressed
+                    ? widget.data.gradientColors[0].withValues(alpha: 0.4)
+                    : widget.data.gradientColors[0].withValues(alpha: 0.3),
+                blurRadius: _isPressed ? 18 : 14,
+                offset: const Offset(0, 6),
+                spreadRadius: _isPressed ? 2 : 1,
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: widget.isLoading
+                    ? const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(widget.data.icon, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.data.title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.data.subtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.white.withValues(alpha: 0.8),
+                        fontWeight: FontWeight.w400,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 13,
+                  color: Colors.white.withValues(alpha: 0.9),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────
+// COMPACT FEATURE CARD (for horizontal scroll)
+// ─────────────────────────────────────────────
+class _CompactFeatureCard extends StatefulWidget {
+  final CardData data;
+  final VoidCallback onTap;
+
+  const _CompactFeatureCard({required this.data, required this.onTap});
+
+  @override
+  State<_CompactFeatureCard> createState() => _CompactFeatureCardState();
+}
+
+class _CompactFeatureCardState extends State<_CompactFeatureCard> with SingleTickerProviderStateMixin {
+  late AnimationController _scaleController;
+  bool _isPressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scaleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      lowerBound: 0.0,
+      upperBound: 0.04,
+    );
+  }
+
+  @override
+  void dispose() {
+    _scaleController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final cardWidth = (screenWidth - 56) / 2.5; // Compact card width
+
+    return AnimatedBuilder(
+      animation: _scaleController,
+      builder: (context, child) {
+        return Transform.scale(scale: 1.0 - _scaleController.value, child: child);
+      },
+      child: GestureDetector(
+        onTapDown: (_) { _scaleController.forward(); setState(() => _isPressed = true); },
+        onTapUp: (_) { _scaleController.reverse(); setState(() => _isPressed = false); widget.onTap(); },
+        onTapCancel: () { _scaleController.reverse(); setState(() => _isPressed = false); },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: cardWidth,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: const Color(0xFF000000).withValues(alpha: 0.08),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: _isPressed
+                    ? widget.data.gradientColors[0].withValues(alpha: 0.3)
+                    : const Color(0xFF000000).withValues(alpha: 0.08),
+                blurRadius: _isPressed ? 16 : 10,
+                offset: const Offset(0, 4),
+                spreadRadius: _isPressed ? 1 : 0,
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // Icon container
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: widget.data.gradientColors,
+                    ),
+                    borderRadius: BorderRadius.circular(11),
+                    boxShadow: [
+                      BoxShadow(
+                        color: widget.data.gradientColors[0].withValues(alpha: 0.25),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Icon(widget.data.icon, color: Colors.white, size: 18),
+                ),
+                const SizedBox(height: 8),
+                // Title
+                Text(
+                  widget.data.title,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1A1D26),
+                    letterSpacing: 0.1,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                // Subtitle
+                Text(
+                  widget.data.subtitle,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: Colors.grey.shade500,
+                    fontWeight: FontWeight.w400,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                // Arrow
+                Align(
+                  alignment: Alignment.bottomRight,
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: widget.data.gradientColors[0].withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 11,
+                      color: widget.data.gradientColors[0],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────
+// LEGACY WIDGETS (kept for compatibility)
+// ─────────────────────────────────────────────
 class FeatureCardWidget extends StatefulWidget {
   final CardData data;
   final VoidCallback onTap;
@@ -655,9 +1490,28 @@ class _FeatureCardWidgetState extends State<FeatureCardWidget> with SingleTicker
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(widget.data.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Color(0xFF1A1D26), letterSpacing: 0.2)),
+                      Text(
+                        widget.data.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1A1D26),
+                          letterSpacing: 0.2,
+                        ),
+                      ),
                       const SizedBox(height: 4),
-                      Text(widget.data.subtitle, style: TextStyle(fontSize: 13, color: Colors.grey.shade500, fontWeight: FontWeight.w400)),
+                      Text(
+                        widget.data.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Colors.grey.shade500,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -726,24 +1580,54 @@ class _GridFeatureCardWidgetState extends State<GridFeatureCardWidget> with Sing
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 14),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  width: 56,
-                  height: 56,
+                  width: 52,
+                  height: 52,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: widget.data.gradientColors),
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: [BoxShadow(color: widget.data.gradientColors[0].withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 4))],
                   ),
-                  child: Icon(widget.data.icon, color: Colors.white, size: 28),
+                  child: Icon(widget.data.icon, color: Colors.white, size: 26),
                 ),
-                const Spacer(),
-                Text(widget.data.title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1A1D26), letterSpacing: 0.2)),
-                const SizedBox(height: 4),
-                Text(widget.data.subtitle, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: Colors.grey.shade500, fontWeight: FontWeight.w400)),
+                const SizedBox(height: 14),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        widget.data.title,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1A1D26),
+                          letterSpacing: 0.2,
+                          height: 1.15,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        widget.data.subtitle,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade500,
+                          fontWeight: FontWeight.w400,
+                          height: 1.2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),

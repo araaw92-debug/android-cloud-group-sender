@@ -1,6 +1,7 @@
 import 'package:autoreply/core/theme/app_colors.dart';
 import 'package:autoreply/data/local/template_storage.dart';
 import 'package:autoreply/data/models/button_template_model.dart';
+import 'package:autoreply/features/templates/screens/create_list_template_screen.dart';
 import 'package:autoreply/features/templates/screens/create_template_screen.dart';
 import 'package:flutter/material.dart';
 
@@ -43,7 +44,7 @@ class _TemplateLibraryScreenState extends State<TemplateLibraryScreen> {
                 crossAxisCount: 2,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
-                childAspectRatio: 0.85,
+                childAspectRatio: 0.78,
               ),
               itemCount: templates.length,
               itemBuilder: (context, index) {
@@ -57,14 +58,32 @@ class _TemplateLibraryScreenState extends State<TemplateLibraryScreen> {
                 );
               },
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          await Navigator.push(context, MaterialPageRoute(builder: (context) => const CreateTemplateScreen()));
-          _refresh(); // update library when we return
-        },
-        backgroundColor: AppColors.primaryBlue,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('New Template', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          FloatingActionButton.extended(
+            heroTag: 'list_template_fab',
+            onPressed: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (context) => const CreateListTemplateScreen()));
+              _refresh();
+            },
+            backgroundColor: Colors.green,
+            icon: const Icon(Icons.list_alt_rounded, color: Colors.white),
+            label: const Text('List', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+          const SizedBox(height: 12),
+          FloatingActionButton.extended(
+            heroTag: 'button_template_fab',
+            onPressed: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (context) => const CreateTemplateScreen()));
+              _refresh();
+            },
+            backgroundColor: AppColors.primaryBlue,
+            icon: const Icon(Icons.smart_button_outlined, color: Colors.white),
+            label: const Text('Button', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
       ),
     );
   }
@@ -78,6 +97,8 @@ class _TemplateCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isList = template.templateType == TemplateLibraryType.list;
+    final listRows = template.sections.fold<int>(0, (sum, section) => sum + section.rows.length);
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -96,7 +117,7 @@ class _TemplateCard extends StatelessWidget {
         children: [
           // Header Image or Placeholder
           Container(
-            height: 70,
+            height: 64,
             decoration: BoxDecoration(
               color: AppColors.lightBg,
               borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
@@ -110,7 +131,7 @@ class _TemplateCard extends StatelessWidget {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -125,8 +146,18 @@ class _TemplateCard extends StatelessWidget {
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                        decoration: BoxDecoration(color: AppColors.primaryBlue.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
-                        child: Text('${template.buttons.length} Btn', style: const TextStyle(color: AppColors.primaryBlue, fontSize: 9, fontWeight: FontWeight.bold)),
+                        decoration: BoxDecoration(
+                          color: (isList ? Colors.green : AppColors.primaryBlue).withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          isList ? '$listRows Rows' : '${template.buttons.length} Btn',
+                          style: TextStyle(
+                            color: isList ? Colors.green : AppColors.primaryBlue,
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                       InkWell(
                         onTap: onDelete,

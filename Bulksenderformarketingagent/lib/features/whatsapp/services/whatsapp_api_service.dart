@@ -1,5 +1,6 @@
 import 'package:autoreply/core/network/api_client.dart';
 import 'package:autoreply/data/local/linked_whatsapp_storage.dart';
+import 'package:autoreply/features/whatsapp/models/whatsapp_group_model.dart';
 
 class WhatsappPairingSession {
   final String instanceId;
@@ -164,12 +165,7 @@ class WhatsappApiService {
           return refreshedInstance;
         }
       } catch (_) {
-        return ActiveWhatsappInstance(
-          instanceId: savedAccount.instanceId,
-          linkedNumber: savedAccount.linkedNumber,
-          linkedName: savedAccount.linkedName,
-          wsState: null,
-        );
+        // Ignore stale saved instances and fall through to active-instance lookup.
       }
     }
 
@@ -187,6 +183,10 @@ class WhatsappApiService {
       }
     } catch (_) {
       // Ignore endpoint-level failures and fall through to null.
+    }
+
+    if (savedAccount != null && savedAccount.instanceId.isNotEmpty) {
+      await _linkedWhatsappStorage.clear();
     }
 
     return null;
@@ -259,5 +259,42 @@ class WhatsappApiService {
       phone: '',
       qrCode: null,
     );
+  }
+
+  Future<List<WhatsappGroupModel>> fetchGroups() async {
+    final instance = await getActiveInstance() ?? await getSavedOrActiveInstance();
+    final instanceId = instance?.instanceId ?? '';
+    if (instanceId.isEmpty) {
+      throw Exception('No active WhatsApp instance found');
+    }
+
+    Map<String, dynamic> response;
+    try {
+      response = await ApiClient.get('get_groups', {
+        'access_token': ApiClient.waziparAccessToken,
+        'instance_id': instanceId,
+      });
+    } catch (e) {
+      final message = e.toString();
+      if (message.contains('invalidated')) {
+        await _linkedWhatsappStorage.clear();
+      }
+      rethrow;
+    }
+
+    if (response['status'] != 'success') {
+      final message = response['message']?.toString() ?? 'Failed to fetch groups';
+      if (message.contains('invalidated')) {
+        await _linkedWhatsappStorage.clear();
+      }
+      throw Exception(message);
+    }
+
+    final rawGroups = (response['data'] as List?) ?? const [];
+    return rawGroups
+        .whereType<Map>()
+        .map((group) => WhatsappGroupModel.fromJson(Map<String, dynamic>.from(group)))
+        .where((group) => group.id.isNotEmpty)
+        .toList();
   }
 }

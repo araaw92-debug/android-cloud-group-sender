@@ -7,6 +7,9 @@ class WhatsappPreviewCard extends StatelessWidget {
   final String footer;
   final String? imageUrl;
   final List<TemplateButton> buttons;
+  final bool isListTemplate;
+  final String listButtonText;
+  final List<ListTemplateSection> sections;
 
   const WhatsappPreviewCard({
     super.key,
@@ -15,6 +18,9 @@ class WhatsappPreviewCard extends StatelessWidget {
     required this.footer,
     this.imageUrl,
     required this.buttons,
+    this.isListTemplate = false,
+    this.listButtonText = '',
+    this.sections = const [],
   });
 
   @override
@@ -104,7 +110,28 @@ class WhatsappPreviewCard extends StatelessWidget {
             ),
 
             // ── Buttons ──
-            if (buttons.isNotEmpty) ...[
+            if (isListTemplate && sections.isNotEmpty) ...[
+              Divider(height: 1, thickness: 0.5, color: Colors.grey.shade200),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.list_alt_rounded, size: 14, color: Color(0xFF00A884)),
+                    const SizedBox(width: 5),
+                    Text(
+                      listButtonText.isEmpty ? 'Select' : listButtonText,
+                      style: const TextStyle(
+                        color: Color(0xFF00A884),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (buttons.isNotEmpty) ...[
               Divider(height: 1, thickness: 0.5, color: Colors.grey.shade200),
               for (var i = 0; i < buttons.length; i++) ...[
                 _WaButton(button: buttons[i]),

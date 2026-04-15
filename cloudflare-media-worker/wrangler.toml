@@ -1,0 +1,13 @@
+name = "marketingpro-media-worker"
+main = "src/index.js"
+compatibility_date = "2026-04-15"
+
+[observability]
+enabled = true
+
+[vars]
+PUBLIC_BUCKET_URL = "https://pub-aaf236e06e7346e5b925fe9d35132cc7.r2.dev"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "zestbiz"
