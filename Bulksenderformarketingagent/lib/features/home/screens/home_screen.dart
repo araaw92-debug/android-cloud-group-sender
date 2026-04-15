@@ -4,6 +4,8 @@ import 'package:autoreply/features/contacts/screens/contact_groups_screen.dart';
 import 'package:autoreply/features/whatsapp/screens/whatsapp_connect_screen.dart';
 import 'package:autoreply/features/whatsapp/services/whatsapp_api_service.dart';
 import 'package:autoreply/features/campaigns/screens/campaign_wizard_screen.dart';
+import 'package:autoreply/features/auth/google_auth/services/google_auth_service.dart';
+import 'package:autoreply/features/auth/google_auth/screens/google_sign_in_screen.dart';
 import 'package:flutter/material.dart';
 
 // ─────────────────────────────────────────────
@@ -19,11 +21,13 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final WhatsappApiService _whatsappApiService = WhatsappApiService();
+  final GoogleAuthService _authService = GoogleAuthService();
   late AnimationController _cardAnimController;
   late AnimationController _fabController;
   late AnimationController _drawerIconController;
   bool _isLoadingLinkedAccount = true;
   ActiveWhatsappInstance? _activeInstance;
+  Map<String, String> _userInfo = {};
 
   @override
   void initState() {
@@ -42,6 +46,50 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       }
     });
     _loadLinkedWhatsapp();
+    _loadUserInfo();
+  }
+
+  Future<void> _loadUserInfo() async {
+    final info = await _authService.getUserInfo();
+    setState(() {
+      _userInfo = info;
+    });
+  }
+
+  Future<void> _handleSignOut() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign Out'),
+        content: const Text('Are you sure you want to sign out?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Sign Out'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await _authService.signOut();
+      if (mounted) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (context) => const GoogleSignInScreen()),
+          (route) => false,
+        );
+      }
+    }
   }
 
   @override
@@ -147,6 +195,80 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               icon: const Icon(Icons.notifications_outlined, color: Colors.white),
               onPressed: () {},
             ),
+          ),
+          const SizedBox(width: 8),
+          // User Profile Menu
+          PopupMenuButton<String>(
+            offset: const Offset(0, 50),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFFFF).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              padding: const EdgeInsets.all(8),
+              child: _userInfo['photo']?.isNotEmpty == true
+                  ? CircleAvatar(
+                      radius: 16,
+                      backgroundImage: NetworkImage(_userInfo['photo']!),
+                    )
+                  : const Icon(Icons.account_circle, color: Colors.white, size: 32),
+            ),
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                enabled: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _userInfo['name'] ?? 'User',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                    Text(
+                      _userInfo['email'] ?? '',
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'profile',
+                child: Row(
+                  children: [
+                    Icon(Icons.person_outline),
+                    SizedBox(width: 12),
+                    Text('Profile'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'settings',
+                child: Row(
+                  children: [
+                    Icon(Icons.settings_outlined),
+                    SizedBox(width: 12),
+                    Text('Settings'),
+                  ],
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
+                value: 'signout',
+                child: Row(
+                  children: [
+                    Icon(Icons.logout, color: Colors.red),
+                    SizedBox(width: 12),
+                    Text('Sign Out', style: TextStyle(color: Colors.red)),
+                  ],
+                ),
+              ),
+            ],
+            onSelected: (value) async {
+              if (value == 'signout') {
+                await _handleSignOut();
+              }
+            },
           ),
         ],
       ),

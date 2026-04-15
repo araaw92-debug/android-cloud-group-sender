@@ -31,6 +31,8 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
 
   // ── Add Button via Bottom Sheet ──
   void _showAddMenu() {
+    final maxButtonsReached = _buttons.length >= 3;
+
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -58,24 +60,28 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
                 _MenuTile(
                   icon: Icons.reply_rounded, color: Colors.blue,
                   title: 'Quick Reply Button', subtitle: 'Text reply button',
+                  enabled: !maxButtonsReached,
                   onTap: () { Navigator.pop(ctx); _showButtonDialog(ButtonTemplateType.text); },
 
                 ),
                 _MenuTile(
                   icon: Icons.link, color: Colors.orange,
                   title: 'Link Button', subtitle: 'Open URL',
+                  enabled: !maxButtonsReached,
                   onTap: () { Navigator.pop(ctx); _showButtonDialog(ButtonTemplateType.link); },
 
                 ),
                 _MenuTile(
                   icon: Icons.phone_rounded, color: Colors.green,
                   title: 'Call Button', subtitle: 'Direct phone call',
+                  enabled: !maxButtonsReached,
                   onTap: () { Navigator.pop(ctx); _showButtonDialog(ButtonTemplateType.call); },
 
                 ),
                 _MenuTile(
                   icon: Icons.copy_rounded, color: Colors.purple,
                   title: 'Copy Code Button', subtitle: 'Copy text to clipboard',
+                  enabled: !maxButtonsReached,
                   onTap: () { Navigator.pop(ctx); _showButtonDialog(ButtonTemplateType.copy); },
 
                 ),
@@ -121,8 +127,6 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
   }
 
   void _showButtonDialog(ButtonTemplateType preselectedType) {
-
-
     final textCtrl = TextEditingController();
     final actionCtrl = TextEditingController();
     ButtonTemplateType selectedType = preselectedType;
@@ -182,14 +186,20 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
                   height: 42,
                   child: ElevatedButton(
                     onPressed: () {
-                      if (textCtrl.text.isEmpty) return;
+                      final buttonText = textCtrl.text.trim();
+                      final actionValue = actionCtrl.text.trim();
+                      final requiresAction = selectedType != ButtonTemplateType.text;
+
+                      if (buttonText.isEmpty) return;
+                      if (requiresAction && actionValue.isEmpty) return;
+
                       setState(() {
                         _buttons.add(TemplateButton(
                           type: selectedType,
-                          displayText: textCtrl.text,
-                          url: selectedType == ButtonTemplateType.link ? actionCtrl.text : null,
-                          phoneNumber: selectedType == ButtonTemplateType.call ? actionCtrl.text : null,
-                          copyText: selectedType == ButtonTemplateType.copy ? actionCtrl.text : null,
+                          displayText: buttonText,
+                          url: selectedType == ButtonTemplateType.link ? actionValue : null,
+                          phoneNumber: selectedType == ButtonTemplateType.call ? actionValue : null,
+                          copyText: selectedType == ButtonTemplateType.copy ? actionValue : null,
                         ));
                       });
                       Navigator.pop(ctx);
@@ -251,14 +261,32 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
 
   Future<void> _saveTemplate() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_buttons.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('At least one button is required to sync the template'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    if (_buttons.length > 3) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Only up to 3 buttons are allowed'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
 
     final newTemplate = ButtonTemplateModel(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
-      name: _nameCtrl.text,
-      title: _titleCtrl.text,
-      caption: _captionCtrl.text,
-      footer: _footerCtrl.text,
-      imageUrl: _imgUrlCtrl.text.isNotEmpty ? _imgUrlCtrl.text : null,
+      name: _nameCtrl.text.trim(),
+      title: _titleCtrl.text.trim(),
+      caption: _captionCtrl.text.trim(),
+      footer: _footerCtrl.text.trim(),
+      imageUrl: _imgUrlCtrl.text.trim().isNotEmpty ? _imgUrlCtrl.text.trim() : null,
       buttons: _buttons,
     );
 

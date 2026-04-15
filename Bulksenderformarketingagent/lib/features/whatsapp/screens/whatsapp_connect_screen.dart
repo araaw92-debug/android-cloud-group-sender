@@ -17,8 +17,10 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
   final _phoneCtrl = TextEditingController();
   final _api = WhatsappApiService();
   bool _isLoading = false;
+  bool _isManagingSession = false;
   bool _isCheckingStatus = false;
   WhatsappPairingSession? _pairingSession;
+  ActiveWhatsappInstance? _linkedInstance;
   Timer? _statusTimer;
   int _statusPollCount = 0;
 
@@ -44,6 +46,7 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
     Future.delayed(const Duration(milliseconds: 200), () {
       if (mounted) _slideCtrl.forward();
     });
+    _loadLinkedInstance();
   }
 
   @override
@@ -53,6 +56,21 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
     _statusTimer?.cancel();
     _phoneCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadLinkedInstance() async {
+    try {
+      final linked = await _api.getSavedOrActiveInstance();
+      if (!mounted) return;
+      setState(() {
+        _linkedInstance = linked;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _linkedInstance = null;
+      });
+    }
   }
 
   void _getPairingCode() async {
@@ -160,6 +178,92 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
     }
   }
 
+  Future<void> _logoutSession() async {
+    final instanceId = _linkedInstance?.instanceId ?? '';
+    if (instanceId.isEmpty) return;
+
+    setState(() => _isManagingSession = true);
+    try {
+      await _api.logoutInstance(instanceId);
+      _statusTimer?.cancel();
+      if (!mounted) return;
+      setState(() {
+        _linkedInstance = null;
+        _pairingSession = null;
+        _isCheckingStatus = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('WhatsApp logged out and local session cleared')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Logout failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isManagingSession = false);
+      }
+    }
+  }
+
+  Future<void> _reconnectSession() async {
+    final instanceId = _linkedInstance?.instanceId ?? '';
+    if (instanceId.isEmpty) return;
+
+    setState(() => _isManagingSession = true);
+    try {
+      await _api.reconnectInstance(instanceId);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await _loadLinkedInstance();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Reconnect request sent to server')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Reconnect failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isManagingSession = false);
+      }
+    }
+  }
+
+  Future<void> _resetSession() async {
+    final instanceId = _linkedInstance?.instanceId ?? '';
+    if (instanceId.isEmpty) return;
+
+    setState(() {
+      _isManagingSession = true;
+      _pairingSession = null;
+      _isCheckingStatus = false;
+    });
+
+    try {
+      await _api.resetInstanceAndRequestPairing(instanceId);
+      await _loadLinkedInstance();
+      if (!mounted) return;
+      setState(() {
+        _linkedInstance = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Server session cleared. Generate a new pairing code to relogin.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Reset failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isManagingSession = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final qrImage = _pairingSession?.qrCode;
@@ -258,6 +362,81 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
 
                           const SizedBox(height: 28),
 
+                          if (_linkedInstance != null) ...[
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(18),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Current Session',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    _linkedInstance?.linkedNumber?.isNotEmpty == true
+                                        ? _linkedInstance!.linkedNumber!
+                                        : _linkedInstance!.instanceId,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if ((_linkedInstance?.linkedName ?? '').isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        _linkedInstance!.linkedName!,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(alpha: 0.8),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 14),
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 10,
+                                    children: [
+                                      _sessionActionButton(
+                                        label: 'Reconnect',
+                                        icon: Icons.refresh_rounded,
+                                        color: const Color(0xFF25D366),
+                                        onTap: _isManagingSession ? null : _reconnectSession,
+                                      ),
+                                      _sessionActionButton(
+                                        label: 'Logout',
+                                        icon: Icons.logout_rounded,
+                                        color: Colors.orange,
+                                        onTap: _isManagingSession ? null : _logoutSession,
+                                      ),
+                                      _sessionActionButton(
+                                        label: 'Reset Session',
+                                        icon: Icons.delete_sweep_rounded,
+                                        color: Colors.redAccent,
+                                        onTap: _isManagingSession ? null : _resetSession,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                          ],
+
                           // ── Glass Card ──
                           Container(
                             width: double.infinity,
@@ -343,7 +522,9 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
                                   width: double.infinity,
                                   height: 50,
                                   child: ElevatedButton(
-                                    onPressed: _isLoading ? null : _getPairingCode,
+                                    onPressed: (_isLoading || _isManagingSession)
+                                        ? null
+                                        : _getPairingCode,
                                     style: ElevatedButton.styleFrom(
                                       backgroundColor: Colors.white,
                                       foregroundColor: const Color(0xFF075E54),
@@ -550,6 +731,28 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
       ),
     );
   }
+}
+
+Widget _sessionActionButton({
+  required String label,
+  required IconData icon,
+  required Color color,
+  required VoidCallback? onTap,
+}) {
+  return SizedBox(
+    height: 40,
+    child: ElevatedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 16),
+      label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+  );
 }
 
 class _StepRow extends StatelessWidget {

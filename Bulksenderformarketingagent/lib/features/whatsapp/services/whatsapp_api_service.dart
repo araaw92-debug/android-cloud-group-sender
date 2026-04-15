@@ -205,4 +205,59 @@ class WhatsappApiService {
       ),
     );
   }
+
+  Future<void> clearLinkedInstance() async {
+    await _linkedWhatsappStorage.clear();
+  }
+
+  Future<void> logoutInstance(String instanceId) async {
+    final response = await ApiClient.get('logout', {
+      'access_token': ApiClient.waziparAccessToken,
+      'instance_id': instanceId,
+    });
+
+    if (response['status'] != 'success') {
+      throw Exception(response['message'] ?? 'Failed to logout WhatsApp session');
+    }
+
+    await _linkedWhatsappStorage.clear();
+  }
+
+  Future<void> reconnectInstance(String instanceId) async {
+    final response = await ApiClient.post('api/reconnect', {
+      'access_token': ApiClient.waziparAccessToken,
+      'instance_id': instanceId,
+    });
+
+    if (response['status'] != 'success') {
+      throw Exception(response['message'] ?? 'Failed to reconnect WhatsApp session');
+    }
+  }
+
+  Future<WhatsappPairingSession> resetInstanceAndRequestPairing(String instanceId) async {
+    final response = await ApiClient.post('api/reset_instance', {
+      'access_token': ApiClient.waziparAccessToken,
+      'instance_id': instanceId,
+    });
+
+    if (response['status'] != 'success' || response['data'] == null) {
+      throw Exception(response['message'] ?? 'Failed to reset WhatsApp session');
+    }
+
+    final data = Map<String, dynamic>.from(response['data'] as Map);
+    final newInstanceId = (data['instance_id'] ?? data['new_instance_id'] ?? '').toString();
+
+    if (newInstanceId.isEmpty) {
+      throw Exception('New instance ID missing after reset');
+    }
+
+    await _linkedWhatsappStorage.clear();
+
+    return WhatsappPairingSession(
+      instanceId: newInstanceId,
+      pairCode: '',
+      phone: '',
+      qrCode: null,
+    );
+  }
 }
