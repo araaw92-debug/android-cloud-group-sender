@@ -906,78 +906,128 @@ WAZIPER.app.all('/api/sync_templates', WAZIPER.cors, async (req, res) => {
             return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
         }
 
-        const legacyButtons = buttons.slice(0, 3).map((button, index) => {
+        if (!buttons.length) {
+            return res.json({ status: 'error', message: 'Add at least one button item' });
+        }
+
+        if (buttons.length > 3) {
+            return res.json({ status: 'error', message: 'Only up to 3 button items allowed' });
+        }
+
+        const templateButtons = [];
+
+        for (let index = 0; index < buttons.length; index++) {
+            const button = buttons[index] || {};
+            const type = `${button?.type || 'text'}`.trim();
             const displayText = `${button?.displayText || ''}`.trim();
+            const url = `${button?.url || ''}`.trim();
+            const phoneNumber = `${button?.phoneNumber || ''}`.trim();
+            const copyText = `${button?.copyText || ''}`.trim();
+            const buttonIndex = index + 1;
+
             if (!displayText) {
-                return null;
+                return res.json({
+                    status: 'error',
+                    message: `Button ${buttonIndex}: Please enter display text`
+                });
             }
 
-            return {
-                buttonId: `${button?.copyText || button?.id || `btn_${index}`}`.trim(),
-                buttonText: {
-                    displayText
-                }
-            };
-        }).filter(Boolean);
+            switch (type) {
+                case 'text':
+                    templateButtons.push({
+                        index: buttonIndex,
+                        quickReplyButton: {
+                            displayText,
+                            id: Common.makeid(13)
+                        }
+                    });
+                    break;
 
-        const templateButtons = buttons.slice(0, 3).map((button, index) => {
-            const type = `${button?.type || ''}`.trim();
-            const displayText = `${button?.displayText || ''}`.trim();
-
-            if (type === 'link') {
-                return {
-                    index: index + 1,
-                    urlButton: {
-                        displayText,
-                        url: `${button?.url || ''}`.trim()
+                case 'link':
+                    try {
+                        const parsedUrl = new URL(url);
+                        if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+                            throw new Error('Invalid protocol');
+                        }
+                    } catch (error) {
+                        return res.json({
+                            status: 'error',
+                            message: `Button ${buttonIndex}: Invalid URL`
+                        });
                     }
-                };
-            }
 
-            if (type === 'call') {
-                return {
-                    index: index + 1,
-                    callButton: {
-                        displayText,
-                        phoneNumber: `${button?.phoneNumber || ''}`.trim()
+                    templateButtons.push({
+                        index: buttonIndex,
+                        urlButton: {
+                            displayText,
+                            url
+                        }
+                    });
+                    break;
+
+                case 'call':
+                    if (!phoneNumber) {
+                        return res.json({
+                            status: 'error',
+                            message: `Button ${buttonIndex}: Phone number is required`
+                        });
                     }
-                };
-            }
 
-            if (type === 'copy') {
-                return {
-                    index: index + 1,
-                    quickReplyButton: {
-                        displayText,
-                        id: `${button?.copyText || Common.makeid(10)}`.trim()
+                    templateButtons.push({
+                        index: buttonIndex,
+                        callButton: {
+                            displayText,
+                            phoneNumber
+                        }
+                    });
+                    break;
+
+                case 'copy':
+                    if (!copyText) {
+                        return res.json({
+                            status: 'error',
+                            message: `Button ${buttonIndex}: Please enter copy code`
+                        });
                     }
-                };
-            }
 
-            return {
-                index: index + 1,
-                quickReplyButton: {
-                    displayText,
-                    id: Common.makeid(10)
-                }
-            };
-        }).filter((button) => {
-            const key = Object.keys(button).find((item) => item !== 'index');
-            const payload = key ? button[key] : null;
-            return payload?.displayText;
-        });
+                    templateButtons.push({
+                        index: buttonIndex,
+                        urlButton: {
+                            displayText,
+                            url: `https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code=${encodeURIComponent(copyText)}`,
+                            disabled: false
+                        }
+                    });
+                    break;
+
+                default:
+                    return res.json({
+                        status: 'error',
+                        message: 'The type button item incorrect'
+                    });
+            }
+        }
 
         const now = Common.time();
         const templateData = {
-            title,
-            text: caption,
-            caption,
-            footer,
-            imageUrl,
-            type: 'button',
-            buttons: legacyButtons,
             templateButtons
         };
+
+        if (footer) {
+            templateData.footer = footer;
+        }
+
+        if (title) {
+            templateData.title = title;
+        }
+
+        if (imageUrl) {
+            templateData.media_url = imageUrl;
+            templateData.caption = caption;
+            templateData.has_media = true;
+        } else {
+            templateData.text = caption;
+        }
 
         const templateIds = Common.makeid(13);
         const insertTemplate = await Common.db_insert('sp_whatsapp_template', {

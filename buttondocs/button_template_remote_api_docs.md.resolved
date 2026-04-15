@@ -1,0 +1,357 @@
+# 📱 Android Remote Button Template API — Documentation
+
+## Overview
+
+Android phone se remotely WhatsApp Button Template create karne ke liye ek **REST API endpoint** banana hoga jo `Admin_API` controller mein add hoga. Android app JSON body bhejega aur server automatically fields autofill karke template database mein save karega.
+
+---
+
+## 🗂️ Konsi Files Update Karni Hain
+
+| # | File Path | Kya Karna Hai |
+|---|-----------|---------------|
+| 1 | `C:\xampp\htdocs\wappbuzz\inc\core\Admin_API\Controllers\Admin_API.php` | **2 naye methods add karo** — `create_button_template()` aur `list_button_templates()` |
+| 2 | `C:\xampp\htdocs\wappbuzz\app\Config\Routes.php` ya module routes | Routes register karo (agar already nahi hain) |
+
+---
+
+## 📁 File 1 — Admin_API.php mein Changes
+
+### Path:
+```
+C:\xampp\htdocs\wappbuzz\inc\core\Admin_API\Controllers\Admin_API.php
+```
+
+### Kahan Add Karo:
+`delete_user()` function ke **baad** aur `get_autologin()` se **pehle** line ~230 ke upar yeh 2 methods paste karo:
+
+---
+
+### ➕ Method 1: `create_button_template()`
+
+```php
+public function create_button_template()
+{
+    try {
+        $this->check_api_key();
+
+        $iData = (array) json_decode(file_get_contents("php://input"), true);
+
+        // ─── Autofill Mapping ───────────────────────────────────────────
+        // Android sirf yeh fields bheje, baaki auto handle hogi
+        $access_token   = $iData['access_token']   ?? null;  // Team ka access_token
+        $name           = $iData['name']            ?? null;  // Template ka naam
+        $title          = $iData['title']           ?? '';    // Title (optional)
+        $desc           = $iData['desc']            ?? null;  // Main description
+        $footer         = $iData['footer']          ?? '';    // Footer (optional)
+        $buttons        = $iData['buttons']         ?? [];    // Button list array
+        // ────────────────────────────────────────────────────────────────
+
+        // Validate
+        $this->val_par('null', 'name', $name);
+        $this->val_par('null', 'desc', $desc);
+        $this->val_par('null', 'access_token', $access_token);
+
+        if (empty($buttons)) {
+            return $this->respond(['status' => 'error', 'message' => 'Add at least one button'], 400);
+        }
+        if (count($buttons) > 3) {
+            return $this->respond(['status' => 'error', 'message' => 'Max 3 buttons allowed'], 400);
+        }
+
+        // Team lookup from access_token
+        $db   = \Config\Database::connect();
+        $team = $db->table('sp_team')->where('ids', $access_token)->get()->getRow();
+        if (!$team) {
+            return $this->respond(['status' => 'error', 'message' => 'Invalid access_token'], 401);
+        }
+
+        // ─── Button Mapping (Auto-Select) ───────────────────────────────
+        // Android sirf type name bheje:
+        //   "text"   → quickReplyButton
+        //   "url"    → urlButton
+        //   "call"   → callButton
+        //   "copy"   → copyButton (OTP style)
+        // ────────────────────────────────────────────────────────────────
+        $item_buttons = [];
+        foreach ($buttons as $idx => $btn) {
+            $type        = strtolower($btn['type']         ?? 'text');
+            $displayText = $btn['display_text']            ?? '';
+            $url         = $btn['url']                     ?? '';
+            $phone       = $btn['phone']                   ?? '';
+            $copy_code   = $btn['copy_code']               ?? '';
+
+            if ($displayText === '') {
+                return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": display_text required"], 400);
+            }
+
+            switch ($type) {
+                case 'text':
+                    $item_buttons[] = [
+                        "index" => $idx + 1,
+                        "quickReplyButton" => [
+                            "displayText" => $displayText,
+                            "id"          => uniqid()
+                        ]
+                    ];
+                    break;
+
+                case 'url':
+                    if (!filter_var($url, FILTER_VALIDATE_URL)) {
+                        return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": invalid URL"], 400);
+                    }
+                    $item_buttons[] = [
+                        "index" => $idx + 1,
+                        "urlButton" => [
+                            "displayText" => $displayText,
+                            "url"         => $url
+                        ]
+                    ];
+                    break;
+
+                case 'call':
+                    if (empty($phone)) {
+                        return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": phone required"], 400);
+                    }
+                    $item_buttons[] = [
+                        "index" => $idx + 1,
+                        "callButton" => [
+                            "displayText" => $displayText,
+                            "phoneNumber" => $phone
+                        ]
+                    ];
+                    break;
+
+                case 'copy':
+                    if (empty($copy_code)) {
+                        return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": copy_code required"], 400);
+                    }
+                    $item_buttons[] = [
+                        "index" => $idx + 1,
+                        "urlButton" => [
+                            "displayText" => $displayText,
+                            "url"         => "https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code=" . urlencode($copy_code),
+                            "disabled"    => false
+                        ]
+                    ];
+                    break;
+
+                default:
+                    return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": unknown type '$type'"], 400);
+            }
+        }
+
+        // Build final template JSON
+        $btn_template = ["templateButtons" => $item_buttons];
+        if ($footer !== '') $btn_template["footer"] = $footer;
+        if ($title  !== '') $btn_template["title"]  = $title;
+        $btn_template["text"] = $desc;
+
+        $new_ids = bin2hex(random_bytes(6));
+
+        $db->table('sp_whatsapp_template')->insert([
+            "ids"     => $new_ids,
+            "team_id" => $team->id,
+            "type"    => 2,
+            "name"    => $name,
+            "data"    => json_encode($btn_template, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            "changed" => time(),
+            "created" => time(),
+        ]);
+
+        return $this->respond([
+            "status"      => "success",
+            "message"     => "Button template created",
+            "template_id" => $new_ids
+        ], 200);
+
+    } catch (\Throwable $th) {
+        return $this->manage_exception($th);
+    }
+}
+```
+
+---
+
+### ➕ Method 2: `list_button_templates()`
+
+```php
+public function list_button_templates()
+{
+    try {
+        $this->check_api_key();
+
+        $access_token = post('access_token');
+        $this->val_par('null', 'access_token', $access_token);
+
+        $db   = \Config\Database::connect();
+        $team = $db->table('sp_team')->where('ids', $access_token)->get()->getRow();
+        if (!$team) {
+            return $this->respond(['status' => 'error', 'message' => 'Invalid access_token'], 401);
+        }
+
+        $templates = $db->table('sp_whatsapp_template')
+            ->where('team_id', $team->id)
+            ->where('type', 2)
+            ->orderBy('created', 'DESC')
+            ->get()->getResult();
+
+        return $this->respond([
+            "status" => "success",
+            "data"   => $templates
+        ], 200);
+
+    } catch (\Throwable $th) {
+        return $this->manage_exception($th);
+    }
+}
+```
+
+---
+
+## 🔗 API Endpoint Details
+
+### 1. Template Create Karo
+
+| Field | Value |
+|---|---|
+| **URL** | `POST http://localhost/wappbuzz/admin_api/create_button_template` |
+| **Content-Type** | `application/json` |
+| **Auth** | `api_key` field (database mein `sp_options.admin_api_key`) |
+
+#### Request Body (JSON):
+
+```json
+{
+  "api_key": "asg12345",
+  "access_token": "692fbc0826bbd",
+  "name": "Offer Template",
+  "title": "Special Offer",
+  "desc": "Aaj ka special offer dekhein!",
+  "footer": "Reply karo ya link pe click karo",
+  "buttons": [
+    {
+      "type": "text",
+      "display_text": "Haan, interested hoon"
+    },
+    {
+      "type": "url",
+      "display_text": "Website Kholo",
+      "url": "https://example.com"
+    },
+    {
+      "type": "call",
+      "display_text": "Call Karo",
+      "phone": "+919876543210"
+    }
+  ]
+}
+```
+
+#### Response (Success):
+
+```json
+{
+  "status": "success",
+  "message": "Button template created",
+  "template_id": "abc123def456"
+}
+```
+
+#### Response (Error):
+
+```json
+{
+  "status": "error",
+  "message": "Button 2: invalid URL"
+}
+```
+
+---
+
+### 2. Templates List Karo
+
+| Field | Value |
+|---|---|
+| **URL** | `POST http://localhost/wappbuzz/admin_api/list_button_templates` |
+| **Content-Type** | `application/x-www-form-urlencoded` |
+
+#### Request Body:
+
+```
+api_key=asg12345&access_token=692fbc0826bbd
+```
+
+---
+
+## 🤖 Button Type Autofill Mapping (Android ke liye)
+
+Android app mein sirf `type` ka naam bhejo — server automatically sahi format mein convert karega:
+
+| Android mein bhejo | Server kya karega | WhatsApp mein |
+|---|---|---|
+| `"type": "text"` | `quickReplyButton` | Quick reply button |
+| `"type": "url"` | `urlButton` | Link open karta hai |
+| `"type": "call"` | `callButton` | Phone call karta hai |
+| `"type": "copy"` | `urlButton` (OTP format) | Code copy karta hai |
+
+---
+
+## 🔑 Access Token Kahan Se Milega
+
+1. Browser mein jao: `http://localhost/wappbuzz/dashboard`
+2. Database check karo:
+
+```sql
+SELECT ids FROM sp_team WHERE owner = 1;
+```
+
+Ya phpMyAdmin mein:
+`http://localhost/phpmyadmin` → `wappbuzz` → `sp_team` table
+
+---
+
+## 📱 Android (Retrofit/OkHttp) Example
+
+```kotlin
+// OkHttp example
+val json = """
+{
+  "api_key": "asg12345",
+  "access_token": "692fbc0826bbd",
+  "name": "Sale Template",
+  "desc": "Aaj sale hai!",
+  "buttons": [
+    {"type": "text", "display_text": "Detail chahiye"},
+    {"type": "url", "display_text": "Shop Kholo", "url": "https://shop.com"}
+  ]
+}
+""".trimIndent()
+
+val body = json.toRequestBody("application/json".toMediaType())
+val request = Request.Builder()
+    .url("http://YOUR_PC_IP/wappbuzz/admin_api/create_button_template")
+    .post(body)
+    .build()
+```
+
+> [!IMPORTANT]
+> Android mein `localhost` nahi chalega. Apne PC ka **local IP** use karo jैसे `192.168.0.108`. Command: `ipconfig` → IPv4 Address
+
+---
+
+## ✅ Step-by-Step Implementation
+
+- [ ] **Step 1:** `Admin_API.php` open karo — line ~229 ke baad dono methods paste karo
+- [ ] **Step 2:** File save karo
+- [ ] **Step 3:** Browser mein test karo: `http://localhost/wappbuzz/admin_api/list_button_templates` (POST)
+- [ ] **Step 4:** `api_key` confirm karo: `SELECT value FROM sp_options WHERE name='admin_api_key';`
+- [ ] **Step 5:** Android mein PC ka IP use karo (`ipconfig` se dekho)
+- [ ] **Step 6:** Postman/Thunder Client se pehle test karo, phir Android mein integrate karo
+
+---
+
+## 🔒 Security Note
+
+> [!WARNING]
+> Yeh API sirf local network par accessible hai. Agar internet par expose karna hai toh `admin_api_key` strong banana zaruri hai. Default `asg12345` production mein change karo: `UPDATE sp_options SET value='YOUR_STRONG_KEY' WHERE name='admin_api_key';`

@@ -3740,6 +3740,33 @@ button_template_handler: async function (item, params, message, instance_id) {
     if (template) {
         var data = JSON.parse(template.data);
 
+        // Normalize older Android-created payloads to the same shape as website-created templates.
+        if ((!data.templateButtons || !data.templateButtons.length) && Array.isArray(data.buttons)) {
+            data.templateButtons = data.buttons.map((button, index) => {
+                const displayText = button?.buttonText?.displayText || button?.displayText || '';
+                if (!displayText) {
+                    return null;
+                }
+
+                return {
+                    index: index + 1,
+                    quickReplyButton: {
+                        displayText: displayText,
+                        id: button?.buttonId || `btn_${index + 1}`
+                    }
+                };
+            }).filter(Boolean);
+        }
+
+        if ((!data.text || `${data.text}`.trim() === '') && data.caption) {
+            data.text = data.caption;
+        }
+
+        if (!data.media_url && data.imageUrl) {
+            data.media_url = data.imageUrl;
+            data.has_media = true;
+        }
+
         // ✅ Build content for baileys_helper format
         var content = {
             text: "",
@@ -3844,14 +3871,29 @@ button_template_handler: async function (item, params, message, instance_id) {
                     var displayText = spintax.unspin(buttonData.quickReplyButton.displayText);
                     displayText = await Extend.common_data(WAZIPER, sessions[instance_id], instance_id, item, message, displayText);
                     displayText = Common.params(params, displayText);
-                    button = {
-                        name: 'quick_reply',
-                        buttonParamsJson: JSON.stringify({
-                            display_text: displayText,
-                            id: buttonData.quickReplyButton.id || buttonData.quickReplyButton.displayText,
-                            disabled: false
-                        })
-                    };
+                    const quickReplyId = buttonData.quickReplyButton.id || buttonData.quickReplyButton.displayText;
+
+                    if (`${quickReplyId}`.startsWith('COPY_CODE:')) {
+                        const copyCode = `${quickReplyId}`.replace(/^COPY_CODE:/, '').trim();
+                        button = {
+                            name: 'cta_copy',
+                            buttonParamsJson: JSON.stringify({
+                                display_text: displayText || 'Copiar Codigo',
+                                id: quickReplyId,
+                                copy_code: copyCode,
+                                disabled: false
+                            })
+                        };
+                    } else {
+                        button = {
+                            name: 'quick_reply',
+                            buttonParamsJson: JSON.stringify({
+                                display_text: displayText,
+                                id: quickReplyId,
+                                disabled: false
+                            })
+                        };
+                    }
                 }
 
                 // URL Button (with OTP copy code detection)

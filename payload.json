@@ -1,0 +1,14 @@
+{
+  "api_key": "asg12345",
+  "access_token": "692fbc0826bbd",
+  "name": "Offer Template",
+  "title": "Special Offer",
+  "desc": "Aaj ka special offer dekhein!",
+  "footer": "Reply karo",
+  "buttons": [
+    {
+      "type": "text",
+      "display_text": "Haan"
+    }
+  ]
+}
