@@ -1,0 +1,12 @@
+name = "reseller-panel-worker"
+main = "src/index.js"
+compatibility_date = "2026-04-16"
+
+[observability]
+enabled = true
+
+[vars]
+FIREBASE_PROJECT_ID = "marketingpro-ee5cc"
+FIREBASE_CLIENT_EMAIL = "firebase-adminsdk-fbsvc@marketingpro-ee5cc.iam.gserviceaccount.com"
+ADMIN_EMAIL = "zestbizar@gmail.com"
+COOKIE_NAME = "reseller_panel_session"

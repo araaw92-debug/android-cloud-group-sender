@@ -10,6 +10,7 @@ class Admin_API extends Controller
 {
     use ResponseTrait;
     public string $api_key;
+    private string $default_mobile_template_access_token = '692fbc0826bbd';
 
     public function __construct()
     {
@@ -25,7 +26,7 @@ class Admin_API extends Controller
             redirect_to(base_url());
         }
 
-        $api_key = $this->api_key ;
+        $api_key = $this->api_key;
 
         $data = [
             "title" => $this->config['name'],
@@ -42,8 +43,8 @@ class Admin_API extends Controller
     {
         try {
             $this->check_api_key();
-            $current_page = (int)((post("page") ?? 1) - 1);
-            $per_page = (int)(post("per_page") ?? 20);
+            $current_page = (int) ((post("page") ?? 1) - 1);
+            $per_page = (int) (post("per_page") ?? 20);
             $total_items = post("total_items");
 
             $total_items = $this->model->get_list(false);
@@ -67,16 +68,17 @@ class Admin_API extends Controller
 
             $iData = (array) json_decode(file_get_contents("php://input"));
 
-            $username       = $iData['username'] ?? null;
-            $fullname       = $iData['fullname'] ?? null;
-            $email          = $iData['email'] ?? null;
-            $role           = (int)($iData['role'] ?? 0);
-            $password       = $iData['passssword'] ?? explode("@", $email)[0] . '_' . date("Ym");
-            $expired_date   = $iData['expired_date'] ?? null;
-            $timezone       = $iData['timezone'] ?? "America/Mexico_City";
-            $plan_id        = $iData['plan_id'] ?? null;;
-            $is_admin       = (int)($iData['is_admin'] ?? 0);
-            $status         = (int)($iData['status'] ?? 2);
+            $username = $iData['username'] ?? null;
+            $fullname = $iData['fullname'] ?? null;
+            $email = $iData['email'] ?? null;
+            $role = (int) ($iData['role'] ?? 0);
+            $password = $iData['passssword'] ?? explode("@", $email)[0] . '_' . date("Ym");
+            $expired_date = $iData['expired_date'] ?? null;
+            $timezone = $iData['timezone'] ?? "America/Mexico_City";
+            $plan_id = $iData['plan_id'] ?? null;
+            ;
+            $is_admin = (int) ($iData['is_admin'] ?? 0);
+            $status = (int) ($iData['status'] ?? 2);
 
             $this->val_par("null", __("email"), $email);
             $this->val_par("email", "email", $email);
@@ -96,7 +98,7 @@ class Admin_API extends Controller
             $avatar = save_img(get_avatar($fullname), WRITEPATH . 'avatar/');
 
             // $expired_date = date("Y-m-d", strtotime($expired_date));
-            $password       = md5($password);
+            $password = md5($password);
 
             $expired_date = $expired_date ? strtotime(date_sql($expired_date)) : 0;
 
@@ -144,16 +146,17 @@ class Admin_API extends Controller
 
             $iData = (array) json_decode(file_get_contents("php://input"));
 
-            $username       = $iData['username'] ?? $user->username;
-            $fullname       = $iData['fullname'] ?? $user->fullname;
-            $email          = $iData['email'] ?? $user->email;
-            $role           = (int)($iData['role'] ?? $user->role);
-            $password       = $iData['passssword'] ?? null;
-            $expired_date   = $iData['expired_date'] ?? date("Y-m-d", $user->expiration_date);
-            $timezone       = $iData['timezone'] ?? $user->timezone;
-            $plan_id        = $iData['plan_id'] ?? $user->plan;;
-            $is_admin       = (int)($iData['is_admin'] ?? $user->is_admin);
-            $status         = (int)($iData['status'] ?? $user->status);
+            $username = $iData['username'] ?? $user->username;
+            $fullname = $iData['fullname'] ?? $user->fullname;
+            $email = $iData['email'] ?? $user->email;
+            $role = (int) ($iData['role'] ?? $user->role);
+            $password = $iData['passssword'] ?? null;
+            $expired_date = $iData['expired_date'] ?? date("Y-m-d", $user->expiration_date);
+            $timezone = $iData['timezone'] ?? $user->timezone;
+            $plan_id = $iData['plan_id'] ?? $user->plan;
+            ;
+            $is_admin = (int) ($iData['is_admin'] ?? $user->is_admin);
+            $status = (int) ($iData['status'] ?? $user->status);
 
 
             $email_check = db_get("*", TB_USERS, ['email' => $email, 'id != ' => $user->id]);
@@ -237,12 +240,12 @@ class Admin_API extends Controller
 
             // ─── Autofill Mapping ───────────────────────────────────────────
             // Android sirf yeh fields bheje, baaki auto handle hogi
-            $access_token   = $iData['access_token']   ?? null;  // Team ka access_token
-            $name           = $iData['name']            ?? null;  // Template ka naam
-            $title          = $iData['title']           ?? '';    // Title (optional)
-            $desc           = $iData['desc']            ?? null;  // Main description
-            $footer         = $iData['footer']          ?? '';    // Footer (optional)
-            $buttons        = $iData['buttons']         ?? [];    // Button list array
+            $access_token = $iData['access_token'] ?? null;  // Team ka access_token
+            $name = $iData['name'] ?? null;  // Template ka naam
+            $title = $iData['title'] ?? '';    // Title (optional)
+            $desc = $iData['desc'] ?? null;  // Main description
+            $footer = $iData['footer'] ?? '';    // Footer (optional)
+            $buttons = $iData['buttons'] ?? [];    // Button list array
             // ────────────────────────────────────────────────────────────────
 
             // Validate
@@ -258,7 +261,7 @@ class Admin_API extends Controller
             }
 
             // Team lookup from access_token
-            $db   = \Config\Database::connect();
+            $db = \Config\Database::connect();
             $team = $db->table('sp_team')->where('ids', $access_token)->get()->getRow();
             if (!$team) {
                 return $this->respond(['status' => 'error', 'message' => 'Invalid access_token'], 401);
@@ -267,14 +270,14 @@ class Admin_API extends Controller
             // ─── Button Mapping (Auto-Select) ───────────────────────────────
             $item_buttons = [];
             foreach ($buttons as $idx => $btn) {
-                $type        = strtolower($btn['type']         ?? 'text');
-                $displayText = $btn['display_text']            ?? '';
-                $url         = $btn['url']                     ?? '';
-                $phone       = $btn['phone']                   ?? '';
-                $copy_code   = $btn['copy_code']               ?? '';
+                $type = strtolower($btn['type'] ?? 'text');
+                $displayText = $btn['display_text'] ?? '';
+                $url = $btn['url'] ?? '';
+                $phone = $btn['phone'] ?? '';
+                $copy_code = $btn['copy_code'] ?? '';
 
                 if ($displayText === '') {
-                    return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": display_text required"], 400);
+                    return $this->respond(['status' => 'error', 'message' => "Button " . ($idx + 1) . ": display_text required"], 400);
                 }
 
                 switch ($type) {
@@ -283,27 +286,27 @@ class Admin_API extends Controller
                             "index" => $idx + 1,
                             "quickReplyButton" => [
                                 "displayText" => $displayText,
-                                "id"          => uniqid()
+                                "id" => uniqid()
                             ]
                         ];
                         break;
 
                     case 'url':
                         if (!filter_var($url, FILTER_VALIDATE_URL)) {
-                            return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": invalid URL"], 400);
+                            return $this->respond(['status' => 'error', 'message' => "Button " . ($idx + 1) . ": invalid URL"], 400);
                         }
                         $item_buttons[] = [
                             "index" => $idx + 1,
                             "urlButton" => [
                                 "displayText" => $displayText,
-                                "url"         => $url
+                                "url" => $url
                             ]
                         ];
                         break;
 
                     case 'call':
                         if (empty($phone)) {
-                            return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": phone required"], 400);
+                            return $this->respond(['status' => 'error', 'message' => "Button " . ($idx + 1) . ": phone required"], 400);
                         }
                         $item_buttons[] = [
                             "index" => $idx + 1,
@@ -316,44 +319,46 @@ class Admin_API extends Controller
 
                     case 'copy':
                         if (empty($copy_code)) {
-                            return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": copy_code required"], 400);
+                            return $this->respond(['status' => 'error', 'message' => "Button " . ($idx + 1) . ": copy_code required"], 400);
                         }
                         $item_buttons[] = [
                             "index" => $idx + 1,
                             "urlButton" => [
                                 "displayText" => $displayText,
-                                "url"         => "https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code=" . urlencode($copy_code),
-                                "disabled"    => false
+                                "url" => "https://www.whatsapp.com/otp/code/?otp_type=COPY_CODE&code=" . urlencode($copy_code),
+                                "disabled" => false
                             ]
                         ];
                         break;
 
                     default:
-                        return $this->respond(['status' => 'error', 'message' => "Button " . ($idx+1) . ": unknown type '$type'"], 400);
+                        return $this->respond(['status' => 'error', 'message' => "Button " . ($idx + 1) . ": unknown type '$type'"], 400);
                 }
             }
 
             // Build final template JSON
             $btn_template = ["templateButtons" => $item_buttons];
-            if ($footer !== '') $btn_template["footer"] = $footer;
-            if ($title  !== '') $btn_template["title"]  = $title;
+            if ($footer !== '')
+                $btn_template["footer"] = $footer;
+            if ($title !== '')
+                $btn_template["title"] = $title;
             $btn_template["text"] = $desc;
 
             $new_ids = bin2hex(random_bytes(6));
 
             $db->table('sp_whatsapp_template')->insert([
-                "ids"     => $new_ids,
+                "ids" => $new_ids,
                 "team_id" => $team->id,
-                "type"    => 2,
-                "name"    => $name,
-                "data"    => json_encode($btn_template, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                "type" => 2,
+                "name" => $name,
+                "data" => json_encode($btn_template, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 "changed" => time(),
                 "created" => time(),
             ]);
 
             return $this->respond([
-                "status"      => "success",
-                "message"     => "Button template created",
+                "status" => "success",
+                "message" => "Button template created",
                 "template_id" => $new_ids
             ], 200);
 
@@ -370,7 +375,7 @@ class Admin_API extends Controller
             $access_token = post('access_token');
             $this->val_par('null', 'access_token', $access_token);
 
-            $db   = \Config\Database::connect();
+            $db = \Config\Database::connect();
             $team = $db->table('sp_team')->where('ids', $access_token)->get()->getRow();
             if (!$team) {
                 return $this->respond(['status' => 'error', 'message' => 'Invalid access_token'], 401);
@@ -384,9 +389,270 @@ class Admin_API extends Controller
 
             return $this->respond([
                 "status" => "success",
-                "data"   => $templates
+                "data" => $templates
             ], 200);
 
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function save_campaign_status()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = $iData['access_token'] ?? null;
+            $campaign_name = trim((string) ($iData['campaign_name'] ?? ''));
+            $this->val_par('null', 'access_token', $access_token);
+            $this->val_par('null', 'campaign_name', $campaign_name);
+
+            $team = $this->get_team_from_access_token($access_token);
+            $items = $iData['items'] ?? [];
+            $now = time();
+
+            $db = \Config\Database::connect();
+            $db->table($db->prefixTable('android_campaign_status'))->insert([
+                'ids' => bin2hex(random_bytes(12)),
+                'team_id' => $team->id,
+                'user_email' => trim((string) ($iData['user_email'] ?? '')),
+                'campaign_name' => $campaign_name,
+                'target_name' => trim((string) ($iData['target_name'] ?? '')),
+                'target_count' => (int) ($iData['target_count'] ?? 0),
+                'sent_count' => (int) ($iData['sent_count'] ?? 0),
+                'failed_count' => (int) ($iData['failed_count'] ?? 0),
+                'message_mode' => trim((string) ($iData['message_mode'] ?? '')),
+                'message_label' => trim((string) ($iData['message_label'] ?? '')),
+                'delay_seconds' => (int) ($iData['delay_seconds'] ?? 0),
+                'instance_id' => trim((string) ($iData['instance_id'] ?? '')),
+                'status' => 'completed',
+                'meta' => json_encode($iData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'items' => json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'changed' => $now,
+                'created' => $now,
+            ]);
+
+            return $this->respond([
+                'status' => 'success',
+                'message' => 'Campaign status saved',
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function list_campaign_status()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = post('access_token') ?? ($iData['access_token'] ?? null);
+            $this->val_par('null', 'access_token', $access_token);
+            $team = $this->get_team_from_access_token($access_token);
+
+            $db = \Config\Database::connect();
+            $rows = $db->table($db->prefixTable('android_campaign_status'))
+                ->where('team_id', $team->id)
+                ->orderBy('created', 'DESC')
+                ->get()
+                ->getResultArray();
+
+            return $this->respond([
+                'status' => 'success',
+                'data' => array_map(function ($row) {
+                    return [
+                        'id' => $row['ids'] ?? '',
+                        'campaign_name' => $row['campaign_name'] ?? '',
+                        'target_name' => $row['target_name'] ?? '',
+                        'target_count' => (int) ($row['target_count'] ?? 0),
+                        'sent_count' => (int) ($row['sent_count'] ?? 0),
+                        'failed_count' => (int) ($row['failed_count'] ?? 0),
+                        'message_mode' => $row['message_mode'] ?? '',
+                        'message_label' => $row['message_label'] ?? '',
+                        'delay_seconds' => (int) ($row['delay_seconds'] ?? 0),
+                        'instance_id' => $row['instance_id'] ?? '',
+                        'created_at' => date('Y-m-d H:i', (int) ($row['created'] ?? time())),
+                    ];
+                }, $rows),
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function get_campaign_status_detail()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = post('access_token') ?? ($iData['access_token'] ?? null);
+            $id = post('id') ?? ($iData['id'] ?? null);
+            $this->val_par('null', 'access_token', $access_token);
+            $this->val_par('null', 'id', $id);
+            $team = $this->get_team_from_access_token($access_token);
+
+            $db = \Config\Database::connect();
+            $row = $db->table($db->prefixTable('android_campaign_status'))
+                ->where('team_id', $team->id)
+                ->where('ids', $id)
+                ->get()
+                ->getRowArray();
+            $this->val_par('empty', 'Campaign history not found', $row, '', 404);
+
+            return $this->respond([
+                'status' => 'success',
+                'data' => [
+                    'summary' => [
+                        'id' => $row['ids'] ?? '',
+                        'campaign_name' => $row['campaign_name'] ?? '',
+                        'target_name' => $row['target_name'] ?? '',
+                        'target_count' => (int) ($row['target_count'] ?? 0),
+                        'sent_count' => (int) ($row['sent_count'] ?? 0),
+                        'failed_count' => (int) ($row['failed_count'] ?? 0),
+                        'message_mode' => $row['message_mode'] ?? '',
+                        'message_label' => $row['message_label'] ?? '',
+                        'delay_seconds' => (int) ($row['delay_seconds'] ?? 0),
+                        'instance_id' => $row['instance_id'] ?? '',
+                        'created_at' => date('Y-m-d H:i', (int) ($row['created'] ?? time())),
+                    ],
+                    'items' => $this->decode_json_list($row['items'] ?? '[]'),
+                ],
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function save_group_sender_status()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = $iData['access_token'] ?? null;
+            $batch_name = trim((string) ($iData['batch_name'] ?? ''));
+            $this->val_par('null', 'access_token', $access_token);
+            $this->val_par('null', 'batch_name', $batch_name);
+
+            $team = $this->get_team_from_access_token($access_token);
+            $items = $iData['items'] ?? [];
+            $now = time();
+
+            $db = \Config\Database::connect();
+            $db->table($db->prefixTable('android_group_sender_status'))->insert([
+                'ids' => bin2hex(random_bytes(12)),
+                'team_id' => $team->id,
+                'user_email' => trim((string) ($iData['user_email'] ?? '')),
+                'batch_name' => $batch_name,
+                'target_count' => (int) ($iData['target_count'] ?? 0),
+                'sent_count' => (int) ($iData['sent_count'] ?? 0),
+                'failed_count' => (int) ($iData['failed_count'] ?? 0),
+                'message_mode' => trim((string) ($iData['message_mode'] ?? '')),
+                'message_label' => trim((string) ($iData['message_label'] ?? '')),
+                'delay_seconds' => (int) ($iData['delay_seconds'] ?? 0),
+                'instance_id' => trim((string) ($iData['instance_id'] ?? '')),
+                'status' => 'completed',
+                'meta' => json_encode($iData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'items' => json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'changed' => $now,
+                'created' => $now,
+            ]);
+
+            return $this->respond([
+                'status' => 'success',
+                'message' => 'Group sender status saved',
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function list_group_sender_status()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = post('access_token') ?? ($iData['access_token'] ?? null);
+            $this->val_par('null', 'access_token', $access_token);
+            $team = $this->get_team_from_access_token($access_token);
+
+            $db = \Config\Database::connect();
+            $rows = $db->table($db->prefixTable('android_group_sender_status'))
+                ->where('team_id', $team->id)
+                ->orderBy('created', 'DESC')
+                ->get()
+                ->getResultArray();
+
+            return $this->respond([
+                'status' => 'success',
+                'data' => array_map(function ($row) {
+                    return [
+                        'id' => $row['ids'] ?? '',
+                        'batch_name' => $row['batch_name'] ?? '',
+                        'target_count' => (int) ($row['target_count'] ?? 0),
+                        'sent_count' => (int) ($row['sent_count'] ?? 0),
+                        'failed_count' => (int) ($row['failed_count'] ?? 0),
+                        'message_mode' => $row['message_mode'] ?? '',
+                        'message_label' => $row['message_label'] ?? '',
+                        'delay_seconds' => (int) ($row['delay_seconds'] ?? 0),
+                        'instance_id' => $row['instance_id'] ?? '',
+                        'created_at' => date('Y-m-d H:i', (int) ($row['created'] ?? time())),
+                    ];
+                }, $rows),
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function get_group_sender_status_detail()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = post('access_token') ?? ($iData['access_token'] ?? null);
+            $id = post('id') ?? ($iData['id'] ?? null);
+            $this->val_par('null', 'access_token', $access_token);
+            $this->val_par('null', 'id', $id);
+            $team = $this->get_team_from_access_token($access_token);
+
+            $db = \Config\Database::connect();
+            $row = $db->table($db->prefixTable('android_group_sender_status'))
+                ->where('team_id', $team->id)
+                ->where('ids', $id)
+                ->get()
+                ->getRowArray();
+            $this->val_par('empty', 'Group sender history not found', $row, '', 404);
+
+            return $this->respond([
+                'status' => 'success',
+                'data' => [
+                    'summary' => [
+                        'id' => $row['ids'] ?? '',
+                        'batch_name' => $row['batch_name'] ?? '',
+                        'target_count' => (int) ($row['target_count'] ?? 0),
+                        'sent_count' => (int) ($row['sent_count'] ?? 0),
+                        'failed_count' => (int) ($row['failed_count'] ?? 0),
+                        'message_mode' => $row['message_mode'] ?? '',
+                        'message_label' => $row['message_label'] ?? '',
+                        'delay_seconds' => (int) ($row['delay_seconds'] ?? 0),
+                        'instance_id' => $row['instance_id'] ?? '',
+                        'created_at' => date('Y-m-d H:i', (int) ($row['created'] ?? time())),
+                    ],
+                    'items' => $this->decode_json_list($row['items'] ?? '[]'),
+                ],
+            ], 200);
         } catch (\Throwable $th) {
             return $this->manage_exception($th);
         }
@@ -428,7 +694,7 @@ class Admin_API extends Controller
             ];
 
 
-            return $this->respond(["status" => "success", "message" => "success", "data" =>  $data], 200);
+            return $this->respond(["status" => "success", "message" => "success", "data" => $data], 200);
         } catch (\Throwable $th) {
             return $this->manage_exception($th);
         }
@@ -440,7 +706,7 @@ class Admin_API extends Controller
 
             $this->check_api_key();
 
-            $current_page = (int)((post("page") ?? 1) - 1);
+            $current_page = (int) ((post("page") ?? 1) - 1);
             $per_page = post("size") ?? 30;
 
             $url = post("url");
@@ -472,7 +738,7 @@ class Admin_API extends Controller
 
 
 
-            return $this->respond(["status" => "success", "message" => "success", "data" =>  $ret], 200);
+            return $this->respond(["status" => "success", "message" => "success", "data" => $ret], 200);
         } catch (\Throwable $th) {
             return $this->manage_exception($th);
         }
@@ -491,11 +757,11 @@ class Admin_API extends Controller
                 throw new Error('api_key not configured');
             }
 
-            $curl               =   curl_init($base_url . '/users');
-            $data               =   array();
-            $data['email']      =   $user->email;
-            $data['name']       =   $user->fullname;
-            $data['password']   =   explode("@", $user->email)[0] . '_' . date("Ym");
+            $curl = curl_init($base_url . '/users');
+            $data = array();
+            $data['email'] = $user->email;
+            $data['name'] = $user->fullname;
+            $data['password'] = explode("@", $user->email)[0] . '_' . date("Ym");
 
 
             curl_setopt($curl, CURLOPT_POST, true);
@@ -513,15 +779,16 @@ class Admin_API extends Controller
 
             $expired_date = date('Y-m-d', strtotime($user->expiration_date));
 
-            $nw_usr                 =   json_decode($response); // creo el objeto del nuevo usuario
+            $nw_usr = json_decode($response); // creo el objeto del nuevo usuario
 
             if (isset($nw_usr->data->id)) {
-                $curl                   =   curl_init($base_url . '/users/' . $nw_usr->data->id); // asigno la url al curl con el id del nuevo usuario
-                $dataUpdate             =   array();
-                $dataUpdate['plan_id']  =   $user->plan; // asigno el plan a la data que se enviará
-                $dataUpdate['tz']       =   $user->timezone;
+                $curl = curl_init($base_url . '/users/' . $nw_usr->data->id); // asigno la url al curl con el id del nuevo usuario
+                $dataUpdate = array();
+                $dataUpdate['plan_id'] = $user->plan; // asigno el plan a la data que se enviará
+                $dataUpdate['tz'] = $user->timezone;
 
-                if (isset($expired_date)) $dataUpdate["plan_expiration_date"]    = $expired_date;
+                if (isset($expired_date))
+                    $dataUpdate["plan_expiration_date"] = $expired_date;
 
                 curl_setopt($curl, CURLOPT_POST, true);
                 curl_setopt($curl, CURLOPT_POSTFIELDS, http_build_query($dataUpdate));
@@ -553,7 +820,7 @@ class Admin_API extends Controller
             $timeLimit = post('time_limit');
             $this->val_par('null', 'time_limit', $timeLimit);
 
-            if ((int)$timeLimit < time()) {
+            if ((int) $timeLimit < time()) {
                 throw new Error('expired token');
             }
 
@@ -608,6 +875,193 @@ class Admin_API extends Controller
             throw new Error("Not Allowed", 401);
         }
     }
+
+    public function provision_waziper_user()
+    {
+        try {
+            $this->check_api_key();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $email = trim(strtolower((string) ($iData['email'] ?? post('email') ?? '')));
+            $name = trim((string) ($iData['name'] ?? post('name') ?? ''));
+            $uid = trim((string) ($iData['uid'] ?? post('uid') ?? ''));
+
+            $this->val_par('null', 'email', $email);
+            $this->val_par('email', 'email', $email);
+
+            $existingUser = db_get('*', TB_USERS, ['email' => $email]);
+            if ($existingUser) {
+                $existingTeam = db_get('*', TB_TEAM, ['owner' => $existingUser->id]);
+                if ($existingTeam) {
+                    return $this->respond([
+                        'status' => 'success',
+                        'message' => 'Workspace already exists',
+                        'data' => [
+                            'access_token' => $existingTeam->ids,
+                            'team_id' => $existingTeam->id,
+                            'waziper_user_id' => $existingUser->id,
+                            'username' => $existingUser->username,
+                            'uid' => $uid,
+                            'provisioned' => false,
+                        ],
+                    ], 200);
+                }
+            }
+
+            $templateTeam = db_get('*', TB_TEAM, ['ids' => $this->default_mobile_template_access_token]);
+            $this->val_par('empty', 'Template team not found', $templateTeam, '', 500);
+
+            $plan = db_get('*', TB_PLANS, ['id' => $templateTeam->pid]);
+            $this->val_par('empty', 'Template plan not found', $plan, '', 500);
+
+            $displayName = $name !== '' ? $name : $this->email_name($email);
+            $username = $this->generate_unique_username($email);
+            $password = md5(bin2hex(random_bytes(8)));
+            $avatar = save_img(get_avatar($displayName), WRITEPATH . 'avatar/');
+            $now = time();
+
+            $userId = db_insert(TB_USERS, [
+                'ids' => ids(),
+                'is_admin' => 0,
+                'role' => 0,
+                'fullname' => $displayName,
+                'username' => $username,
+                'email' => $email,
+                'password' => $password,
+                'plan' => $plan->id,
+                'expiration_date' => 0,
+                'timezone' => 'Asia/Kolkata',
+                'login_type' => 'direct',
+                'avatar' => $avatar,
+                'status' => 2,
+                'changed' => $now,
+                'created' => $now,
+            ]);
+
+            $teamAccessToken = ids();
+            $teamId = db_insert(TB_TEAM, [
+                'ids' => $teamAccessToken,
+                'owner' => $userId,
+                'pid' => $plan->id,
+                'permissions' => $templateTeam->permissions,
+            ]);
+
+            return $this->respond([
+                'status' => 'success',
+                'message' => 'Workspace created',
+                'data' => [
+                    'access_token' => $teamAccessToken,
+                    'team_id' => $teamId,
+                    'waziper_user_id' => $userId,
+                    'username' => $username,
+                    'uid' => $uid,
+                    'provisioned' => true,
+                ],
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    private function get_team_from_access_token($access_token)
+    {
+        $db = \Config\Database::connect();
+        $team = $db->table('sp_team')->where('ids', $access_token)->get()->getRow();
+        if (!$team) {
+            throw new Error('Invalid access_token', 401);
+        }
+        return $team;
+    }
+
+    private function email_name($email)
+    {
+        $base = explode('@', (string) $email)[0] ?? 'user';
+        $base = preg_replace('/[^a-z0-9]+/i', ' ', $base);
+        $base = trim((string) $base);
+        return $base !== '' ? ucwords($base) : 'User';
+    }
+
+    private function generate_unique_username($email)
+    {
+        $base = strtolower((string) (explode('@', $email)[0] ?? 'senderuser'));
+        $base = preg_replace('/[^a-z0-9_]/', '', $base);
+        $base = trim((string) $base, '_');
+        if ($base === '') {
+            $base = 'senderuser';
+        }
+
+        $candidate = substr($base, 0, 20);
+        $suffix = 0;
+        while (db_get('id', TB_USERS, ['username' => $candidate])) {
+            $suffix++;
+            $candidate = substr($base, 0, max(6, 20 - strlen((string) $suffix) - 1)) . '_' . $suffix;
+        }
+
+        return $candidate;
+    }
+
+    private function decode_json_list($json)
+    {
+        $decoded = json_decode((string) $json, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function ensure_history_tables()
+    {
+        $db = \Config\Database::connect();
+        $campaign_table = $db->prefixTable('android_campaign_status');
+        $group_table = $db->prefixTable('android_group_sender_status');
+
+        $db->query("
+            CREATE TABLE IF NOT EXISTS `{$campaign_table}` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `ids` VARCHAR(64) NOT NULL,
+                `team_id` INT NOT NULL DEFAULT 0,
+                `user_email` VARCHAR(190) DEFAULT '',
+                `campaign_name` VARCHAR(255) DEFAULT '',
+                `target_name` VARCHAR(255) DEFAULT '',
+                `target_count` INT NOT NULL DEFAULT 0,
+                `sent_count` INT NOT NULL DEFAULT 0,
+                `failed_count` INT NOT NULL DEFAULT 0,
+                `message_mode` VARCHAR(50) DEFAULT '',
+                `message_label` VARCHAR(255) DEFAULT '',
+                `delay_seconds` INT NOT NULL DEFAULT 0,
+                `instance_id` VARCHAR(190) DEFAULT '',
+                `status` VARCHAR(50) DEFAULT 'completed',
+                `meta` LONGTEXT NULL,
+                `items` LONGTEXT NULL,
+                `changed` INT NOT NULL DEFAULT 0,
+                `created` INT NOT NULL DEFAULT 0,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_ids` (`ids`),
+                KEY `idx_team_created` (`team_id`, `created`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $db->query("
+            CREATE TABLE IF NOT EXISTS `{$group_table}` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `ids` VARCHAR(64) NOT NULL,
+                `team_id` INT NOT NULL DEFAULT 0,
+                `user_email` VARCHAR(190) DEFAULT '',
+                `batch_name` VARCHAR(255) DEFAULT '',
+                `target_count` INT NOT NULL DEFAULT 0,
+                `sent_count` INT NOT NULL DEFAULT 0,
+                `failed_count` INT NOT NULL DEFAULT 0,
+                `message_mode` VARCHAR(50) DEFAULT '',
+                `message_label` VARCHAR(255) DEFAULT '',
+                `delay_seconds` INT NOT NULL DEFAULT 0,
+                `instance_id` VARCHAR(190) DEFAULT '',
+                `status` VARCHAR(50) DEFAULT 'completed',
+                `meta` LONGTEXT NULL,
+                `items` LONGTEXT NULL,
+                `changed` INT NOT NULL DEFAULT 0,
+                `created` INT NOT NULL DEFAULT 0,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_ids` (`ids`),
+                KEY `idx_team_created` (`team_id`, `created`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
     }
 
 

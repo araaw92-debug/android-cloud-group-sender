@@ -11,6 +11,95 @@ const WAZIPER = require("./waziper/waziper.js"); // Core WhatsApp integration mo
 const express = require('express');              // Express framework for routing
 const path = require('path');                    // Node.js path utilities
 
+async function ensureWelcomeMessageTables() {
+    await Common.db_query(`
+        CREATE TABLE IF NOT EXISTS sp_whatsapp_welcome_message (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            ids VARCHAR(50) NOT NULL,
+            team_id INT NOT NULL,
+            instance_id VARCHAR(100) NOT NULL,
+            name VARCHAR(255) NOT NULL,
+            status TINYINT(1) NOT NULL DEFAULT 1,
+            steps LONGTEXT NULL,
+            changed INT NULL,
+            created INT NULL,
+            INDEX idx_welcome_team_instance (team_id, instance_id),
+            INDEX idx_welcome_ids (ids)
+        )
+    `);
+
+    await Common.db_query(`
+        CREATE TABLE IF NOT EXISTS sp_whatsapp_welcome_log (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            team_id INT NOT NULL,
+            instance_id VARCHAR(100) NOT NULL,
+            whatsapp VARCHAR(50) NOT NULL,
+            welcome_ids VARCHAR(50) NULL,
+            first_incoming_at DATETIME NULL,
+            last_welcome_sent_at DATETIME NULL,
+            total_sent INT NOT NULL DEFAULT 0,
+            created DATETIME NULL,
+            changed DATETIME NULL,
+            UNIQUE KEY uniq_welcome_contact (instance_id, whatsapp),
+            INDEX idx_welcome_contact (team_id, instance_id, whatsapp)
+        )
+    `);
+}
+
+async function ensureKeywordReplyTables() {
+    await Common.db_query(`
+        CREATE TABLE IF NOT EXISTS sp_whatsapp_keyword_reply (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            ids VARCHAR(50) NOT NULL,
+            team_id INT NOT NULL,
+            instance_id VARCHAR(100) NOT NULL,
+            name VARCHAR(255) NOT NULL,
+            status TINYINT(1) NOT NULL DEFAULT 1,
+            keywords LONGTEXT NULL,
+            steps LONGTEXT NULL,
+            changed INT NULL,
+            created INT NULL,
+            INDEX idx_keyword_team_instance (team_id, instance_id),
+            INDEX idx_keyword_ids (ids)
+        )
+    `);
+}
+
+async function ensureMenuReplyTables() {
+    await Common.db_query(`
+        CREATE TABLE IF NOT EXISTS sp_whatsapp_menu_reply (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            ids VARCHAR(50) NOT NULL,
+            team_id INT NOT NULL,
+            instance_id VARCHAR(100) NOT NULL,
+            name VARCHAR(255) NOT NULL,
+            status TINYINT(1) NOT NULL DEFAULT 1,
+            keywords LONGTEXT NULL,
+            root_node_id VARCHAR(100) NULL,
+            nodes LONGTEXT NULL,
+            changed INT NULL,
+            created INT NULL,
+            INDEX idx_menu_team_instance (team_id, instance_id),
+            INDEX idx_menu_ids (ids)
+        )
+    `);
+
+    await Common.db_query(`
+        CREATE TABLE IF NOT EXISTS sp_whatsapp_menu_session (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            team_id INT NOT NULL,
+            instance_id VARCHAR(100) NOT NULL,
+            whatsapp VARCHAR(50) NOT NULL,
+            menu_ids VARCHAR(50) NULL,
+            current_node_id VARCHAR(100) NULL,
+            changed DATETIME NULL,
+            created DATETIME NULL,
+            UNIQUE KEY uniq_menu_session (instance_id, whatsapp),
+            INDEX idx_menu_session_contact (team_id, instance_id, whatsapp)
+        )
+    `);
+}
+
 /**
  * Static file serving configuration
  * Serves uploaded files (images, videos, documents) from the 'files' directory
@@ -1159,6 +1248,231 @@ WAZIPER.app.all('/api/sync_list_templates', WAZIPER.cors, async (req, res) => {
         return res.json({
             status: 'error',
             message: error.message || 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+WAZIPER.app.all('/api/welcome_messages/save', WAZIPER.cors, async (req, res) => {
+    try {
+        await ensureWelcomeMessageTables();
+
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const instance_id = `${params.instance_id || ''}`.trim();
+        const flow_id = `${params.flow_id || ''}`.trim();
+        const name = `${params.name || ''}`.trim();
+        const status = Number(params.status) === 0 ? 0 : 1;
+        const steps = Array.isArray(params.steps) ? params.steps : [];
+
+        if (!access_token || !instance_id || !name) {
+            return res.json({
+                status: 'error',
+                message: 'access_token, instance_id and name are required'
+            });
+        }
+
+        if (!steps.length) {
+            return res.json({
+                status: 'error',
+                message: 'At least one welcome message step is required'
+            });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
+        }
+
+        const now = Common.time();
+        const ids = flow_id || Common.makeid(13);
+        const existing = await Common.db_get('sp_whatsapp_welcome_message', [
+            { ids: ids },
+            { team_id: team.id },
+            { instance_id: instance_id }
+        ]);
+
+        const payload = {
+            ids,
+            team_id: team.id,
+            instance_id,
+            name,
+            status,
+            steps: JSON.stringify(steps),
+            changed: now,
+        };
+
+        if (existing) {
+            await Common.db_update('sp_whatsapp_welcome_message', [payload, { id: existing.id }]);
+        } else {
+            payload.created = now;
+            await Common.db_insert('sp_whatsapp_welcome_message', payload);
+        }
+
+        return res.json({
+            status: 'success',
+            message: 'Welcome message flow saved successfully',
+            data: {
+                flow_id: ids
+            }
+        });
+    } catch (error) {
+        console.error('Error in /api/welcome_messages/save:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+WAZIPER.app.all('/api/keyword_replies/save', WAZIPER.cors, async (req, res) => {
+    try {
+        await ensureKeywordReplyTables();
+
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const instance_id = `${params.instance_id || ''}`.trim();
+        const flow_id = `${params.flow_id || ''}`.trim();
+        const name = `${params.name || ''}`.trim();
+        const status = Number(params.status) === 0 ? 0 : 1;
+        const keywords = Array.isArray(params.keywords) ? params.keywords : [];
+        const steps = Array.isArray(params.steps) ? params.steps : [];
+
+        if (!access_token || !instance_id || !name) {
+            return res.json({
+                status: 'error',
+                message: 'access_token, instance_id and name are required'
+            });
+        }
+
+        if (!keywords.length || !steps.length) {
+            return res.json({
+                status: 'error',
+                message: 'keywords and steps are required'
+            });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
+        }
+
+        const now = Common.time();
+        const ids = flow_id || Common.makeid(13);
+        const existing = await Common.db_get('sp_whatsapp_keyword_reply', [
+            { ids: ids },
+            { team_id: team.id },
+            { instance_id: instance_id }
+        ]);
+
+        const payload = {
+            ids,
+            team_id: team.id,
+            instance_id,
+            name,
+            status,
+            keywords: JSON.stringify(keywords),
+            steps: JSON.stringify(steps),
+            changed: now,
+        };
+
+        if (existing) {
+            await Common.db_update('sp_whatsapp_keyword_reply', [payload, { id: existing.id }]);
+        } else {
+            payload.created = now;
+            await Common.db_insert('sp_whatsapp_keyword_reply', payload);
+        }
+
+        return res.json({
+            status: 'success',
+            message: 'Keyword reply saved successfully',
+            data: {
+                flow_id: ids
+            }
+        });
+    } catch (error) {
+        console.error('Error in /api/keyword_replies/save:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+WAZIPER.app.all('/api/menu_replies/save', WAZIPER.cors, async (req, res) => {
+    try {
+        await ensureMenuReplyTables();
+
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+        const instance_id = `${params.instance_id || ''}`.trim();
+        const flow_id = `${params.flow_id || ''}`.trim();
+        const name = `${params.name || ''}`.trim();
+        const status = Number(params.status) === 0 ? 0 : 1;
+        const keywords = Array.isArray(params.keywords) ? params.keywords : [];
+        const root_node_id = `${params.root_node_id || ''}`.trim();
+        const nodes = Array.isArray(params.nodes) ? params.nodes : [];
+
+        if (!access_token || !instance_id || !name) {
+            return res.json({
+                status: 'error',
+                message: 'access_token, instance_id and name are required'
+            });
+        }
+
+        if (!keywords.length || !root_node_id || !nodes.length) {
+            return res.json({
+                status: 'error',
+                message: 'keywords, root_node_id and nodes are required'
+            });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
+        }
+
+        const now = Common.time();
+        const ids = flow_id || Common.makeid(13);
+        const existing = await Common.db_get('sp_whatsapp_menu_reply', [
+            { ids: ids },
+            { team_id: team.id },
+            { instance_id: instance_id }
+        ]);
+
+        const payload = {
+            ids,
+            team_id: team.id,
+            instance_id,
+            name,
+            status,
+            keywords: JSON.stringify(keywords),
+            root_node_id,
+            nodes: JSON.stringify(nodes),
+            changed: now,
+        };
+
+        if (existing) {
+            await Common.db_update('sp_whatsapp_menu_reply', [payload, { id: existing.id }]);
+        } else {
+            payload.created = now;
+            await Common.db_insert('sp_whatsapp_menu_reply', payload);
+        }
+
+        return res.json({
+            status: 'success',
+            message: 'Menu reply saved successfully',
+            data: {
+                flow_id: ids
+            }
+        });
+    } catch (error) {
+        console.error('Error in /api/menu_replies/save:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
             error: error.message
         });
     }

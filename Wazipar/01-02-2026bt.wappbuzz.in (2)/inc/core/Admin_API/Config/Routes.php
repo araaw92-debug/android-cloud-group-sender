@@ -26,6 +26,13 @@ $routes->group('', ['namespace' => 'Core\Admin_API\Controllers'], static functio
     $routes->get('admin_api/get_autologin', 'Admin_API::get_autologin');
     $routes->get('admin_api/check_token', 'Admin_API::check_token');
     $routes->get('admin_api/migrate_users', 'Admin_API::migrate_users');
+    $routes->post('admin_api/provision_waziper_user', 'Admin_API::provision_waziper_user');
+    $routes->post('admin_api/save_campaign_status', 'Admin_API::save_campaign_status');
+    $routes->post('admin_api/list_campaign_status', 'Admin_API::list_campaign_status');
+    $routes->post('admin_api/get_campaign_status_detail', 'Admin_API::get_campaign_status_detail');
+    $routes->post('admin_api/save_group_sender_status', 'Admin_API::save_group_sender_status');
+    $routes->post('admin_api/list_group_sender_status', 'Admin_API::list_group_sender_status');
+    $routes->post('admin_api/get_group_sender_status_detail', 'Admin_API::get_group_sender_status_detail');
 });
 
 if (file_exists(realpath(__DIR__ . "/../Helpers"))) {

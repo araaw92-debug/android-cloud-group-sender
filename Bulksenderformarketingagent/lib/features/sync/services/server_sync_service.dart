@@ -2,20 +2,21 @@ import 'package:autoreply/core/network/api_client.dart';
 import 'package:autoreply/data/local/linked_whatsapp_storage.dart';
 import 'package:autoreply/data/models/button_template_model.dart';
 import 'package:autoreply/data/models/contact_group_model.dart';
+import 'package:autoreply/features/autoreply/keyword_reply/models/keyword_reply_model.dart';
+import 'package:autoreply/features/autoreply/menu_reply/models/menu_reply_model.dart';
+import 'package:autoreply/features/autoreply/welcome_message/models/welcome_message_model.dart';
 
 class ServerSyncService {
   final LinkedWhatsappStorage _linkedWhatsappStorage = LinkedWhatsappStorage();
 
   Future<int?> syncContactGroup(ContactGroupModel group) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.post('api/sync_contacts', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'group_name': group.name,
       'source': group.source,
       'contacts': group.contacts
-          .map((contact) => {
-                'name': contact.name,
-                'number': contact.number,
-              })
+          .map((contact) => {'name': contact.name, 'number': contact.number})
           .toList(),
     });
 
@@ -27,9 +28,10 @@ class ServerSyncService {
   }
 
   Future<String?> syncTemplate(ButtonTemplateModel template) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     if (template.templateType == TemplateLibraryType.list) {
       final response = await ApiClient.post('api/sync_list_templates', {
-        'access_token': ApiClient.waziparAccessToken,
+        'access_token': accessToken,
         'name': template.name,
         'title': template.title,
         'caption': template.caption,
@@ -61,20 +63,22 @@ class ServerSyncService {
     }
 
     final response = await ApiClient.post('api/sync_templates', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'name': template.name,
       'title': template.title,
       'caption': template.caption,
       'footer': template.footer,
       'image_url': template.imageUrl,
       'buttons': template.buttons
-          .map((button) => {
-                'type': button.type.name,
-                'displayText': button.displayText,
-                'url': button.url,
-                'phoneNumber': button.phoneNumber,
-                'copyText': button.copyText,
-              })
+          .map(
+            (button) => {
+              'type': button.type.name,
+              'displayText': button.displayText,
+              'url': button.url,
+              'phoneNumber': button.phoneNumber,
+              'copyText': button.copyText,
+            },
+          )
           .toList(),
     });
 
@@ -93,7 +97,7 @@ class ServerSyncService {
     }
 
     final response = await ApiClient.get('api/active_instance', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': await ApiClient.requireWaziperAccessToken(),
     });
 
     if (response['status'] == 'success') {
@@ -111,8 +115,9 @@ class ServerSyncService {
     required String number,
     required String message,
   }) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.post('api/send', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
       'number': number,
       'type': 'text',
@@ -134,8 +139,9 @@ class ServerSyncService {
     String caption = '',
     String filename = '',
   }) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.post('api/send', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
       'number': number,
       'type': type,
@@ -156,8 +162,9 @@ class ServerSyncService {
     required String number,
     required String templateId,
   }) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.post('api/send', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
       'number': number,
       'type': 'template',
@@ -169,5 +176,126 @@ class ServerSyncService {
     }
 
     return response;
+  }
+
+  Future<String?> syncWelcomeMessage(WelcomeMessageFlow flow) async {
+    final instanceId = await getActiveInstanceId();
+    final accessToken = await ApiClient.requireWaziperAccessToken();
+    final response = await ApiClient.post('api/welcome_messages/save', {
+      'access_token': accessToken,
+      'instance_id': instanceId,
+      'flow_id': flow.serverId ?? flow.id,
+      'name': flow.name,
+      'status': flow.isActive ? 1 : 0,
+      'steps': flow.steps
+          .map(
+            (step) => {
+              'id': step.id,
+              'type': step.type.name,
+              'text': step.text,
+              'media_type': step.mediaType?.name,
+              'media_url': step.mediaUrl,
+              'filename': step.filename,
+              'template_id': step.templateId,
+              'template_name': step.templateName,
+            },
+          )
+          .toList(),
+    });
+
+    if (response['status'] != 'success') {
+      throw Exception(response['message'] ?? 'Failed to sync welcome message');
+    }
+
+    return response['data']?['flow_id']?.toString();
+  }
+
+  Future<String?> syncKeywordReply(KeywordReplyFlow flow) async {
+    final instanceId = await getActiveInstanceId();
+    final accessToken = await ApiClient.requireWaziperAccessToken();
+    final response = await ApiClient.post('api/keyword_replies/save', {
+      'access_token': accessToken,
+      'instance_id': instanceId,
+      'flow_id': flow.serverId ?? flow.id,
+      'name': flow.name,
+      'status': flow.isActive ? 1 : 0,
+      'keywords': flow.keywords,
+      'steps': flow.steps
+          .map(
+            (step) => {
+              'id': step.id,
+              'type': step.type.name,
+              'text': step.text,
+              'template_id': step.templateId,
+              'template_name': step.templateName,
+            },
+          )
+          .toList(),
+    });
+
+    if (response['status'] != 'success') {
+      throw Exception(response['message'] ?? 'Failed to sync keyword reply');
+    }
+
+    return response['data']?['flow_id']?.toString();
+  }
+
+  Future<String?> syncMenuReply(MenuReplyFlow flow) async {
+    final instanceId = await getActiveInstanceId();
+    final accessToken = await ApiClient.requireWaziperAccessToken();
+    final response = await ApiClient.post('api/menu_replies/save', {
+      'access_token': accessToken,
+      'instance_id': instanceId,
+      'flow_id': flow.serverId ?? flow.id,
+      'name': flow.name,
+      'status': flow.isActive ? 1 : 0,
+      'keywords': flow.keywords,
+      'root_node_id': flow.rootNodeId,
+      'nodes': flow.nodes
+          .map(
+            (node) => {
+              'id': node.id,
+              'name': node.name,
+              'title': node.title,
+              'body': node.body,
+              'footer': node.footer,
+              'button_text': node.buttonText,
+              'rows': node.rows
+                  .map(
+                    (row) => {
+                      'id': row.id,
+                      'title': row.title,
+                      'description': row.description,
+                      'action': {
+                        'type': row.action.type.name,
+                        'next_node_id': row.action.nextNodeId,
+                        'steps': row.action.steps
+                            .map(
+                              (step) => {
+                                'id': step.id,
+                                'type': step.type.name,
+                                'text': step.text,
+                                'template_id': step.templateId,
+                                'template_name': step.templateName,
+                                'media_type': step.mediaType?.name,
+                                'media_url': step.mediaUrl,
+                                'filename': step.filename,
+                              },
+                            )
+                            .toList(),
+                      },
+                    },
+                  )
+                  .toList(),
+            },
+          )
+          .toList(),
+    });
+
+    if (response['status'] != 'success') {
+      throw Exception(response['message'] ?? 'Failed to sync menu reply');
+    }
+
+    return response['data']?['flow_id']?.toString();
   }
 }

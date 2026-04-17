@@ -48,13 +48,14 @@ class WhatsappApiService {
   final LinkedWhatsappStorage _linkedWhatsappStorage = LinkedWhatsappStorage();
 
   Future<WhatsappPairingSession> requestPairingCode(String phoneNumber) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final cleanedPhone = phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
     if (cleanedPhone.isEmpty) {
       throw Exception('Valid phone number is required');
     }
 
     final createResponse = await ApiClient.get('api/create_instance', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
     });
 
     if (createResponse['status'] != 'success' || createResponse['data'] == null) {
@@ -69,7 +70,7 @@ class WhatsappApiService {
     }
 
     final pairResponse = await ApiClient.get('get_paircode', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
       'phone': cleanedPhone,
     });
@@ -80,7 +81,7 @@ class WhatsappApiService {
     }
 
     final qrResponse = await ApiClient.get('get_qrcode', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
     });
 
@@ -102,8 +103,9 @@ class WhatsappApiService {
   }
 
   Future<WhatsappConnectionStatus> getConnectionStatus(String instanceId) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.get('session/health', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
     });
 
@@ -121,8 +123,9 @@ class WhatsappApiService {
   }
 
   Future<ActiveWhatsappInstance?> getActiveInstance() async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.get('api/active_instance', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
     });
 
     if (response['status'] != 'success' || response['data'] == null) {
@@ -139,11 +142,12 @@ class WhatsappApiService {
   }
 
   Future<ActiveWhatsappInstance?> getSavedOrActiveInstance() async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final savedAccount = await _linkedWhatsappStorage.load();
     if (savedAccount != null && savedAccount.instanceId.isNotEmpty) {
       try {
         final details = await ApiClient.get('instance', {
-          'access_token': ApiClient.waziparAccessToken,
+          'access_token': accessToken,
           'instance_id': savedAccount.instanceId,
         });
 
@@ -211,8 +215,9 @@ class WhatsappApiService {
   }
 
   Future<void> logoutInstance(String instanceId) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.get('logout', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
     });
 
@@ -224,8 +229,9 @@ class WhatsappApiService {
   }
 
   Future<void> reconnectInstance(String instanceId) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.post('api/reconnect', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
     });
 
@@ -235,8 +241,9 @@ class WhatsappApiService {
   }
 
   Future<WhatsappPairingSession> resetInstanceAndRequestPairing(String instanceId) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final response = await ApiClient.post('api/reset_instance', {
-      'access_token': ApiClient.waziparAccessToken,
+      'access_token': accessToken,
       'instance_id': instanceId,
     });
 
@@ -262,6 +269,7 @@ class WhatsappApiService {
   }
 
   Future<List<WhatsappGroupModel>> fetchGroups() async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
     final instance = await getActiveInstance() ?? await getSavedOrActiveInstance();
     final instanceId = instance?.instanceId ?? '';
     if (instanceId.isEmpty) {
@@ -271,7 +279,7 @@ class WhatsappApiService {
     Map<String, dynamic> response;
     try {
       response = await ApiClient.get('get_groups', {
-        'access_token': ApiClient.waziparAccessToken,
+        'access_token': accessToken,
         'instance_id': instanceId,
       });
     } catch (e) {

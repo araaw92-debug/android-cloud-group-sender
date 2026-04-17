@@ -1,3 +1,4 @@
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
 import 'package:autoreply/features/whatsapp/services/whatsapp_api_service.dart';
 import 'dart:convert';
 import 'dart:async';
@@ -16,6 +17,7 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
     with TickerProviderStateMixin {
   final _phoneCtrl = TextEditingController();
   final _api = WhatsappApiService();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
   bool _isLoading = false;
   bool _isManagingSession = false;
   bool _isCheckingStatus = false;
@@ -137,6 +139,9 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
           linkedNumber: status.wid ?? session.phone,
           linkedName: status.name,
         );
+        await _subscriptionService.updateWhatsappSession(
+          sessionId: session.instanceId,
+        );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('WhatsApp connected${status.name != null ? ': ${status.name}' : ''}'),
@@ -185,6 +190,7 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
     setState(() => _isManagingSession = true);
     try {
       await _api.logoutInstance(instanceId);
+      await _subscriptionService.clearWhatsappSession();
       _statusTimer?.cancel();
       if (!mounted) return;
       setState(() {
@@ -244,6 +250,7 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
 
     try {
       await _api.resetInstanceAndRequestPairing(instanceId);
+      await _subscriptionService.clearWhatsappSession();
       await _loadLinkedInstance();
       if (!mounted) return;
       setState(() {

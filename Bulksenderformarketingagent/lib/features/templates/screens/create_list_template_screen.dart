@@ -5,7 +5,14 @@ import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:flutter/material.dart';
 
 class CreateListTemplateScreen extends StatefulWidget {
-  const CreateListTemplateScreen({super.key});
+  final String screenTitle;
+  final void Function(ButtonTemplateModel template)? onSaveTemplate;
+
+  const CreateListTemplateScreen({
+    super.key,
+    this.screenTitle = 'Create List Template',
+    this.onSaveTemplate,
+  });
 
   @override
   State<CreateListTemplateScreen> createState() => _CreateListTemplateScreenState();
@@ -80,14 +87,15 @@ class _CreateListTemplateScreenState extends State<CreateListTemplateScreen> {
       sections: sections,
     );
 
+    final saveTemplate = widget.onSaveTemplate ?? TemplateStorage().addTemplate;
     ButtonTemplateModel templateToStore = template;
-    TemplateStorage().addTemplate(templateToStore);
+    saveTemplate(templateToStore);
 
     try {
       final serverId = await _syncService.syncTemplate(template);
       if (serverId != null && serverId.isNotEmpty) {
         templateToStore = template.copyWith(serverId: serverId);
-        TemplateStorage().addTemplate(templateToStore);
+        saveTemplate(templateToStore);
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -115,7 +123,7 @@ class _CreateListTemplateScreenState extends State<CreateListTemplateScreen> {
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
         elevation: 0.5,
-        title: const Text('Create List Template', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        title: Text(widget.screenTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         actions: [
           TextButton.icon(
             onPressed: _saveTemplate,

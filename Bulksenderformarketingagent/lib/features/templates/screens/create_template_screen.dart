@@ -6,7 +6,14 @@ import 'package:autoreply/features/templates/widgets/whatsapp_preview_card.dart'
 import 'package:flutter/material.dart';
 
 class CreateTemplateScreen extends StatefulWidget {
-  const CreateTemplateScreen({super.key});
+  final String screenTitle;
+  final void Function(ButtonTemplateModel template)? onSaveTemplate;
+
+  const CreateTemplateScreen({
+    super.key,
+    this.screenTitle = 'Create Template',
+    this.onSaveTemplate,
+  });
 
   @override
   State<CreateTemplateScreen> createState() => _CreateTemplateScreenState();
@@ -290,14 +297,15 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
       buttons: _buttons,
     );
 
+    final saveTemplate = widget.onSaveTemplate ?? TemplateStorage().addTemplate;
     ButtonTemplateModel templateToStore = newTemplate;
-    TemplateStorage().addTemplate(templateToStore);
+    saveTemplate(templateToStore);
 
     try {
       final serverId = await _syncService.syncTemplate(newTemplate);
       if (serverId != null && serverId.isNotEmpty) {
         templateToStore = newTemplate.copyWith(serverId: serverId);
-        TemplateStorage().addTemplate(templateToStore);
+        saveTemplate(templateToStore);
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -344,9 +352,9 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
         surfaceTintColor: Colors.white,
         elevation: 0.5,
         titleSpacing: 0,
-        title: const Text(
-          'Create Template',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1A1D26)),
+        title: Text(
+          widget.screenTitle,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1A1D26)),
         ),
         actions: [
           Padding(

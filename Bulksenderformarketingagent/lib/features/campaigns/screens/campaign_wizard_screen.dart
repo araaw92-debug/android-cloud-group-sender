@@ -89,6 +89,7 @@ class _CampaignWizardScreenState extends State<CampaignWizardScreen> {
 
       final result = _draft.useTemplate
           ? await _campaignSendService.sendTemplateMessage(
+              campaignName: _draft.name.trim(),
               group: group,
               template: _draft.selectedTemplate!,
               countryCode: _draft.countryCode,
@@ -96,6 +97,7 @@ class _CampaignWizardScreenState extends State<CampaignWizardScreen> {
             )
           : _draft.messageMode == CampaignMessageMode.media
               ? await _campaignSendService.sendMediaMessage(
+                  campaignName: _draft.name.trim(),
                   group: group,
                   mediaType: _draft.mediaType,
                   mediaUrl: _draft.mediaUrl.trim(),
@@ -105,6 +107,7 @@ class _CampaignWizardScreenState extends State<CampaignWizardScreen> {
                   delaySeconds: _draft.delaySeconds,
                 )
               : await _campaignSendService.sendPlainMessage(
+                  campaignName: _draft.name.trim(),
                   group: group,
                   message: _draft.plainMessage.trim(),
                   countryCode: _draft.countryCode,

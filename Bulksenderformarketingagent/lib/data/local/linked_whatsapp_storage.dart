@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LinkedWhatsappAccount {
@@ -32,15 +33,26 @@ class LinkedWhatsappAccount {
 
 class LinkedWhatsappStorage {
   static const String _storageKey = 'linked_whatsapp_account_v1';
+  static const String _legacyStorageKey = 'linked_whatsapp_account_v1';
+
+  Future<String> _storageKeyForCurrentUser() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (uid.isEmpty) {
+      return _storageKey;
+    }
+    return '${_storageKey}_$uid';
+  }
 
   Future<void> save(LinkedWhatsappAccount account) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_storageKey, jsonEncode(account.toJson()));
+    final storageKey = await _storageKeyForCurrentUser();
+    await prefs.setString(storageKey, jsonEncode(account.toJson()));
   }
 
   Future<LinkedWhatsappAccount?> load() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
+    final storageKey = await _storageKeyForCurrentUser();
+    final raw = prefs.getString(storageKey) ?? prefs.getString(_legacyStorageKey);
     if (raw == null || raw.isEmpty) {
       return null;
     }
@@ -52,6 +64,10 @@ class LinkedWhatsappStorage {
 
   Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_storageKey);
+    final storageKey = await _storageKeyForCurrentUser();
+    await prefs.remove(storageKey);
+    if (storageKey != _legacyStorageKey) {
+      await prefs.remove(_legacyStorageKey);
+    }
   }
 }

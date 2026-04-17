@@ -10,6 +10,7 @@ class Admin_API extends Controller
 {
     use ResponseTrait;
     public string $api_key;
+    private string $default_mobile_template_access_token = '692fbc0826bbd';
 
     public function __construct()
     {
@@ -314,6 +315,348 @@ class Admin_API extends Controller
         }
     }
 
+    public function provision_waziper_user()
+    {
+        try {
+            $this->check_api_key();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $email = trim(strtolower((string) ($iData['email'] ?? post('email') ?? '')));
+            $name = trim((string) ($iData['name'] ?? post('name') ?? ''));
+            $uid = trim((string) ($iData['uid'] ?? post('uid') ?? ''));
+
+            $this->val_par('null', 'email', $email);
+            $this->val_par('email', 'email', $email);
+
+            $existingUser = db_get('*', TB_USERS, ['email' => $email]);
+            if ($existingUser) {
+                $existingTeam = db_get('*', TB_TEAM, ['owner' => $existingUser->id]);
+                if ($existingTeam) {
+                    return $this->respond([
+                        'status' => 'success',
+                        'message' => 'Workspace already exists',
+                        'data' => [
+                            'access_token' => $existingTeam->ids,
+                            'team_id' => $existingTeam->id,
+                            'waziper_user_id' => $existingUser->id,
+                            'username' => $existingUser->username,
+                            'uid' => $uid,
+                            'provisioned' => false,
+                        ],
+                    ], 200);
+                }
+            }
+
+            $templateTeam = db_get('*', TB_TEAM, ['ids' => $this->default_mobile_template_access_token]);
+            $this->val_par('empty', 'Template team not found', $templateTeam, '', 500);
+
+            $plan = db_get('*', TB_PLANS, ['id' => $templateTeam->pid]);
+            $this->val_par('empty', 'Template plan not found', $plan, '', 500);
+
+            $displayName = $name !== '' ? $name : $this->email_name($email);
+            $username = $this->generate_unique_username($email);
+            $password = md5(bin2hex(random_bytes(8)));
+            $avatar = save_img(get_avatar($displayName), WRITEPATH . 'avatar/');
+            $now = time();
+
+            $userId = db_insert(TB_USERS, [
+                'ids' => ids(),
+                'is_admin' => 0,
+                'role' => 0,
+                'fullname' => $displayName,
+                'username' => $username,
+                'email' => $email,
+                'password' => $password,
+                'plan' => $plan->id,
+                'expiration_date' => 0,
+                'timezone' => 'Asia/Kolkata',
+                'login_type' => 'direct',
+                'avatar' => $avatar,
+                'status' => 2,
+                'changed' => $now,
+                'created' => $now,
+            ]);
+
+            $teamAccessToken = ids();
+            $teamId = db_insert(TB_TEAM, [
+                'ids' => $teamAccessToken,
+                'owner' => $userId,
+                'pid' => $plan->id,
+                'permissions' => $templateTeam->permissions,
+            ]);
+
+            return $this->respond([
+                'status' => 'success',
+                'message' => 'Workspace created',
+                'data' => [
+                    'access_token' => $teamAccessToken,
+                    'team_id' => $teamId,
+                    'waziper_user_id' => $userId,
+                    'username' => $username,
+                    'uid' => $uid,
+                    'provisioned' => true,
+                ],
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function save_campaign_status()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = $iData['access_token'] ?? null;
+            $campaign_name = trim((string) ($iData['campaign_name'] ?? ''));
+            $this->val_par('null', 'access_token', $access_token);
+            $this->val_par('null', 'campaign_name', $campaign_name);
+
+            $team = $this->get_team_from_access_token($access_token);
+            $items = $iData['items'] ?? [];
+            $now = time();
+
+            $db = \Config\Database::connect();
+            $db->table($db->prefixTable('android_campaign_status'))->insert([
+                'ids' => bin2hex(random_bytes(12)),
+                'team_id' => $team->id,
+                'user_email' => trim((string) ($iData['user_email'] ?? '')),
+                'campaign_name' => $campaign_name,
+                'target_name' => trim((string) ($iData['target_name'] ?? '')),
+                'target_count' => (int) ($iData['target_count'] ?? 0),
+                'sent_count' => (int) ($iData['sent_count'] ?? 0),
+                'failed_count' => (int) ($iData['failed_count'] ?? 0),
+                'message_mode' => trim((string) ($iData['message_mode'] ?? '')),
+                'message_label' => trim((string) ($iData['message_label'] ?? '')),
+                'delay_seconds' => (int) ($iData['delay_seconds'] ?? 0),
+                'instance_id' => trim((string) ($iData['instance_id'] ?? '')),
+                'status' => 'completed',
+                'meta' => json_encode($iData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'items' => json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'changed' => $now,
+                'created' => $now,
+            ]);
+
+            return $this->respond(['status' => 'success', 'message' => 'Campaign status saved'], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function list_campaign_status()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = post('access_token') ?? ($iData['access_token'] ?? null);
+            $this->val_par('null', 'access_token', $access_token);
+            $team = $this->get_team_from_access_token($access_token);
+
+            $db = \Config\Database::connect();
+            $rows = $db->table($db->prefixTable('android_campaign_status'))
+                ->where('team_id', $team->id)
+                ->orderBy('created', 'DESC')
+                ->get()
+                ->getResultArray();
+
+            return $this->respond([
+                'status' => 'success',
+                'data' => array_map(function ($row) {
+                    return [
+                        'id' => $row['ids'] ?? '',
+                        'campaign_name' => $row['campaign_name'] ?? '',
+                        'target_name' => $row['target_name'] ?? '',
+                        'target_count' => (int) ($row['target_count'] ?? 0),
+                        'sent_count' => (int) ($row['sent_count'] ?? 0),
+                        'failed_count' => (int) ($row['failed_count'] ?? 0),
+                        'message_mode' => $row['message_mode'] ?? '',
+                        'message_label' => $row['message_label'] ?? '',
+                        'delay_seconds' => (int) ($row['delay_seconds'] ?? 0),
+                        'instance_id' => $row['instance_id'] ?? '',
+                        'created_at' => date('Y-m-d H:i', (int) ($row['created'] ?? time())),
+                    ];
+                }, $rows),
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function get_campaign_status_detail()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = post('access_token') ?? ($iData['access_token'] ?? null);
+            $id = post('id') ?? ($iData['id'] ?? null);
+            $this->val_par('null', 'access_token', $access_token);
+            $this->val_par('null', 'id', $id);
+            $team = $this->get_team_from_access_token($access_token);
+
+            $db = \Config\Database::connect();
+            $row = $db->table($db->prefixTable('android_campaign_status'))
+                ->where('team_id', $team->id)
+                ->where('ids', $id)
+                ->get()
+                ->getRowArray();
+            $this->val_par('empty', 'Campaign history not found', $row, '', 404);
+
+            return $this->respond([
+                'status' => 'success',
+                'data' => [
+                    'summary' => [
+                        'id' => $row['ids'] ?? '',
+                        'campaign_name' => $row['campaign_name'] ?? '',
+                        'target_name' => $row['target_name'] ?? '',
+                        'target_count' => (int) ($row['target_count'] ?? 0),
+                        'sent_count' => (int) ($row['sent_count'] ?? 0),
+                        'failed_count' => (int) ($row['failed_count'] ?? 0),
+                        'message_mode' => $row['message_mode'] ?? '',
+                        'message_label' => $row['message_label'] ?? '',
+                        'delay_seconds' => (int) ($row['delay_seconds'] ?? 0),
+                        'instance_id' => $row['instance_id'] ?? '',
+                        'created_at' => date('Y-m-d H:i', (int) ($row['created'] ?? time())),
+                    ],
+                    'items' => $this->decode_json_list($row['items'] ?? '[]'),
+                ],
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function save_group_sender_status()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = $iData['access_token'] ?? null;
+            $batch_name = trim((string) ($iData['batch_name'] ?? ''));
+            $this->val_par('null', 'access_token', $access_token);
+            $this->val_par('null', 'batch_name', $batch_name);
+
+            $team = $this->get_team_from_access_token($access_token);
+            $items = $iData['items'] ?? [];
+            $now = time();
+
+            $db = \Config\Database::connect();
+            $db->table($db->prefixTable('android_group_sender_status'))->insert([
+                'ids' => bin2hex(random_bytes(12)),
+                'team_id' => $team->id,
+                'user_email' => trim((string) ($iData['user_email'] ?? '')),
+                'batch_name' => $batch_name,
+                'target_count' => (int) ($iData['target_count'] ?? 0),
+                'sent_count' => (int) ($iData['sent_count'] ?? 0),
+                'failed_count' => (int) ($iData['failed_count'] ?? 0),
+                'message_mode' => trim((string) ($iData['message_mode'] ?? '')),
+                'message_label' => trim((string) ($iData['message_label'] ?? '')),
+                'delay_seconds' => (int) ($iData['delay_seconds'] ?? 0),
+                'instance_id' => trim((string) ($iData['instance_id'] ?? '')),
+                'status' => 'completed',
+                'meta' => json_encode($iData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'items' => json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'changed' => $now,
+                'created' => $now,
+            ]);
+
+            return $this->respond(['status' => 'success', 'message' => 'Group sender status saved'], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function list_group_sender_status()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = post('access_token') ?? ($iData['access_token'] ?? null);
+            $this->val_par('null', 'access_token', $access_token);
+            $team = $this->get_team_from_access_token($access_token);
+
+            $db = \Config\Database::connect();
+            $rows = $db->table($db->prefixTable('android_group_sender_status'))
+                ->where('team_id', $team->id)
+                ->orderBy('created', 'DESC')
+                ->get()
+                ->getResultArray();
+
+            return $this->respond([
+                'status' => 'success',
+                'data' => array_map(function ($row) {
+                    return [
+                        'id' => $row['ids'] ?? '',
+                        'batch_name' => $row['batch_name'] ?? '',
+                        'target_count' => (int) ($row['target_count'] ?? 0),
+                        'sent_count' => (int) ($row['sent_count'] ?? 0),
+                        'failed_count' => (int) ($row['failed_count'] ?? 0),
+                        'message_mode' => $row['message_mode'] ?? '',
+                        'message_label' => $row['message_label'] ?? '',
+                        'delay_seconds' => (int) ($row['delay_seconds'] ?? 0),
+                        'instance_id' => $row['instance_id'] ?? '',
+                        'created_at' => date('Y-m-d H:i', (int) ($row['created'] ?? time())),
+                    ];
+                }, $rows),
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
+    public function get_group_sender_status_detail()
+    {
+        try {
+            $this->check_api_key();
+            $this->ensure_history_tables();
+
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $access_token = post('access_token') ?? ($iData['access_token'] ?? null);
+            $id = post('id') ?? ($iData['id'] ?? null);
+            $this->val_par('null', 'access_token', $access_token);
+            $this->val_par('null', 'id', $id);
+            $team = $this->get_team_from_access_token($access_token);
+
+            $db = \Config\Database::connect();
+            $row = $db->table($db->prefixTable('android_group_sender_status'))
+                ->where('team_id', $team->id)
+                ->where('ids', $id)
+                ->get()
+                ->getRowArray();
+            $this->val_par('empty', 'Group sender history not found', $row, '', 404);
+
+            return $this->respond([
+                'status' => 'success',
+                'data' => [
+                    'summary' => [
+                        'id' => $row['ids'] ?? '',
+                        'batch_name' => $row['batch_name'] ?? '',
+                        'target_count' => (int) ($row['target_count'] ?? 0),
+                        'sent_count' => (int) ($row['sent_count'] ?? 0),
+                        'failed_count' => (int) ($row['failed_count'] ?? 0),
+                        'message_mode' => $row['message_mode'] ?? '',
+                        'message_label' => $row['message_label'] ?? '',
+                        'delay_seconds' => (int) ($row['delay_seconds'] ?? 0),
+                        'instance_id' => $row['instance_id'] ?? '',
+                        'created_at' => date('Y-m-d H:i', (int) ($row['created'] ?? time())),
+                    ],
+                    'items' => $this->decode_json_list($row['items'] ?? '[]'),
+                ],
+            ], 200);
+        } catch (\Throwable $th) {
+            return $this->manage_exception($th);
+        }
+    }
+
     private function create_66_user($user, $base_url, $api_key)
     {
 
@@ -434,11 +777,116 @@ class Admin_API extends Controller
     {
         $api_key = post("api_key");
         if (!isset($api_key)) {
+            $iData = (array) json_decode(file_get_contents("php://input"), true);
+            $api_key = $iData['api_key'] ?? null;
+        }
+        if (!isset($api_key)) {
 
             throw new Error("api-key is required", 403);
         } elseif ($api_key != $this->api_key) {
             throw new Error("Not Allowed", 401);
         }
+    }
+
+    private function get_team_from_access_token($access_token)
+    {
+        $db = \Config\Database::connect();
+        $team = $db->table('sp_team')->where('ids', $access_token)->get()->getRow();
+        if (!$team) {
+            throw new Error('Invalid access_token', 401);
+        }
+        return $team;
+    }
+
+    private function email_name($email)
+    {
+        $base = explode('@', (string) $email)[0] ?? 'user';
+        $base = preg_replace('/[^a-z0-9]+/i', ' ', $base);
+        $base = trim((string) $base);
+        return $base !== '' ? ucwords($base) : 'User';
+    }
+
+    private function generate_unique_username($email)
+    {
+        $base = strtolower((string) (explode('@', $email)[0] ?? 'senderuser'));
+        $base = preg_replace('/[^a-z0-9_]/', '', $base);
+        $base = trim((string) $base, '_');
+        if ($base === '') {
+            $base = 'senderuser';
+        }
+
+        $candidate = substr($base, 0, 20);
+        $suffix = 0;
+        while (db_get('id', TB_USERS, ['username' => $candidate])) {
+            $suffix++;
+            $candidate = substr($base, 0, max(6, 20 - strlen((string) $suffix) - 1)) . '_' . $suffix;
+        }
+
+        return $candidate;
+    }
+
+    private function decode_json_list($json)
+    {
+        $decoded = json_decode((string) $json, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function ensure_history_tables()
+    {
+        $db = \Config\Database::connect();
+        $campaign_table = $db->prefixTable('android_campaign_status');
+        $group_table = $db->prefixTable('android_group_sender_status');
+
+        $db->query("
+            CREATE TABLE IF NOT EXISTS `{$campaign_table}` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `ids` VARCHAR(64) NOT NULL,
+                `team_id` INT NOT NULL DEFAULT 0,
+                `user_email` VARCHAR(190) DEFAULT '',
+                `campaign_name` VARCHAR(255) DEFAULT '',
+                `target_name` VARCHAR(255) DEFAULT '',
+                `target_count` INT NOT NULL DEFAULT 0,
+                `sent_count` INT NOT NULL DEFAULT 0,
+                `failed_count` INT NOT NULL DEFAULT 0,
+                `message_mode` VARCHAR(50) DEFAULT '',
+                `message_label` VARCHAR(255) DEFAULT '',
+                `delay_seconds` INT NOT NULL DEFAULT 0,
+                `instance_id` VARCHAR(190) DEFAULT '',
+                `status` VARCHAR(50) DEFAULT 'completed',
+                `meta` LONGTEXT NULL,
+                `items` LONGTEXT NULL,
+                `changed` INT NOT NULL DEFAULT 0,
+                `created` INT NOT NULL DEFAULT 0,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_ids` (`ids`),
+                KEY `idx_team_created` (`team_id`, `created`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $db->query("
+            CREATE TABLE IF NOT EXISTS `{$group_table}` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `ids` VARCHAR(64) NOT NULL,
+                `team_id` INT NOT NULL DEFAULT 0,
+                `user_email` VARCHAR(190) DEFAULT '',
+                `batch_name` VARCHAR(255) DEFAULT '',
+                `target_count` INT NOT NULL DEFAULT 0,
+                `sent_count` INT NOT NULL DEFAULT 0,
+                `failed_count` INT NOT NULL DEFAULT 0,
+                `message_mode` VARCHAR(50) DEFAULT '',
+                `message_label` VARCHAR(255) DEFAULT '',
+                `delay_seconds` INT NOT NULL DEFAULT 0,
+                `instance_id` VARCHAR(190) DEFAULT '',
+                `status` VARCHAR(50) DEFAULT 'completed',
+                `meta` LONGTEXT NULL,
+                `items` LONGTEXT NULL,
+                `changed` INT NOT NULL DEFAULT 0,
+                `created` INT NOT NULL DEFAULT 0,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_ids` (`ids`),
+                KEY `idx_team_created` (`team_id`, `created`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
     }
 
 

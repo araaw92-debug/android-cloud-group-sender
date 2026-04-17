@@ -3,6 +3,7 @@ import 'package:autoreply/features/group_bulk_sender/models/group_batch_model.da
 import 'package:autoreply/features/group_bulk_sender/services/group_batch_storage.dart';
 import 'package:autoreply/features/group_bulk_sender/services/group_bulk_sender_service.dart';
 import 'package:autoreply/features/media/services/cloudflare_upload_service.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
 import 'package:autoreply/features/whatsapp/models/whatsapp_group_model.dart';
 import 'package:autoreply/features/whatsapp/services/whatsapp_api_service.dart';
 import 'package:file_picker/file_picker.dart';
@@ -20,6 +21,7 @@ class _GroupBulkSenderScreenState extends State<GroupBulkSenderScreen> {
   final GroupBatchStorage _batchStorage = GroupBatchStorage();
   final GroupBulkSenderService _senderService = GroupBulkSenderService();
   final CloudflareUploadService _uploadService = CloudflareUploadService();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
 
   final TextEditingController _batchNameCtrl = TextEditingController();
   final TextEditingController _textMessageCtrl = TextEditingController();
@@ -222,6 +224,8 @@ class _GroupBulkSenderScreenState extends State<GroupBulkSenderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isPremiumUser =
+        _subscriptionService.currentUserNotifier.value?.isPremium ?? false;
     final batches = _batchStorage.batches;
     final bottomInset = MediaQuery.of(context).padding.bottom;
     final bottomPadding = bottomInset > 0 ? bottomInset + 20 : 20.0;
@@ -245,6 +249,20 @@ class _GroupBulkSenderScreenState extends State<GroupBulkSenderScreen> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPadding),
           children: [
+            if (!isPremiumUser)
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: const Text(
+                  'This is a premium feature. Free users can view groups but cannot send messages in groups.',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
             _sectionCard(
             title: 'Parent Groups',
             subtitle: 'Create multiple parent groups and reuse them anytime',
@@ -533,7 +551,7 @@ class _GroupBulkSenderScreenState extends State<GroupBulkSenderScreen> {
           const SizedBox(height: 16),
           _sectionCard(
             title: 'Timing',
-            subtitle: 'Har group ke beech ka delay set karo',
+            subtitle: 'Set the delay between each group',
             child: Column(
               children: [
                 Row(
@@ -557,7 +575,7 @@ class _GroupBulkSenderScreenState extends State<GroupBulkSenderScreen> {
           const SizedBox(height: 16),
             SizedBox(
               child: ElevatedButton.icon(
-              onPressed: _sending ? null : _send,
+              onPressed: (!isPremiumUser || _sending) ? null : _send,
               icon: _sending
                   ? const SizedBox(
                       width: 18,
@@ -565,7 +583,13 @@ class _GroupBulkSenderScreenState extends State<GroupBulkSenderScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
                   : const Icon(Icons.send_rounded),
-              label: Text(_sending ? 'Sending...' : 'Start Group Bulk Send'),
+              label: Text(
+                !isPremiumUser
+                    ? 'Premium Required'
+                    : _sending
+                        ? 'Sending...'
+                        : 'Start Group Bulk Send',
+              ),
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
                 backgroundColor: AppColors.primaryBlue,

@@ -853,6 +853,13 @@ const WAZIPER = {
 							if (isMediaMessage) {
 								console.log('⏭️  Skipping chatbot/autoresponder for media message (media messages not supported)');
 							} else if (isTextMessage || isInteractiveReply) {
+								// Welcome message for brand-new inbound contacts only
+								await WAZIPER.welcome_message(instance_id, user_type, message);
+								const menuHandled = await WAZIPER.menu_reply(instance_id, user_type, message);
+								if (menuHandled) {
+									continue;
+								}
+								await WAZIPER.keyword_reply(instance_id, user_type, message);
 								// Process message through chatbot (AI responses)
 								WAZIPER.chatbot(instance_id, user_type, message);
 								await Common.sleep(1000);  // Delay to avoid rate limiting
@@ -1701,6 +1708,575 @@ const WAZIPER = {
 				});
 
 			});
+		}
+	},
+
+	extract_menu_reply_payload: function(message) {
+		const payload = {
+			text: '',
+			rowId: '',
+			title: '',
+			description: ''
+		};
+
+		try {
+			if (message.message?.interactiveResponseMessage) {
+				payload.text = message.message.interactiveResponseMessage.body?.text || '';
+				const nativeFlow = message.message.interactiveResponseMessage.nativeFlowResponseMessage;
+				if (nativeFlow?.paramsJson) {
+					try {
+						const params = JSON.parse(nativeFlow.paramsJson);
+						payload.rowId = `${params.id || params.rowId || params.selectedRowId || ''}`.trim();
+						payload.title = `${params.title || params.selectedTitle || payload.text || ''}`.trim();
+						payload.description = `${params.description || ''}`.trim();
+					} catch (e) {}
+				}
+			} else if (message.message?.listResponseMessage) {
+				payload.rowId = `${message.message.listResponseMessage.singleSelectReply?.selectedRowId || ''}`.trim();
+				payload.title = `${message.message.listResponseMessage.title || ''}`.trim();
+				payload.description = `${message.message.listResponseMessage.description || ''}`.trim();
+				payload.text = payload.title;
+			} else if (message.message?.conversation) {
+				payload.text = `${message.message.conversation || ''}`.trim();
+			} else if (message.message?.extendedTextMessage?.text) {
+				payload.text = `${message.message.extendedTextMessage.text || ''}`.trim();
+			}
+		} catch (error) {}
+
+		payload.text = `${payload.text || payload.title || ''}`.trim();
+		payload.title = `${payload.title || payload.text || ''}`.trim();
+		return payload;
+	},
+
+	menu_reply_match_row: function(node, selection) {
+		if (!node || !Array.isArray(node.rows)) return null;
+		const rowId = `${selection.rowId || ''}`.trim().toLowerCase();
+		const text = `${selection.text || ''}`.trim().toLowerCase();
+		const title = `${selection.title || ''}`.trim().toLowerCase();
+
+		for (let index = 0; index < node.rows.length; index++) {
+			const row = node.rows[index] || {};
+			const candidateId = `${row.id || row.rowId || ''}`.trim().toLowerCase();
+			const candidateTitle = `${row.title || ''}`.trim().toLowerCase();
+			if ((rowId && candidateId === rowId) || (title && candidateTitle === title) || (text && candidateTitle === text)) {
+				return row;
+			}
+		}
+
+		return null;
+	},
+
+	send_menu_reply_node: async function(instance_id, chat_id, sessionData, node) {
+		if (!node || !Array.isArray(node.rows) || !node.rows.length) return false;
+
+		const content = {
+			text: `${node.body || ''}`.trim(),
+			interactiveButtons: [{
+				name: 'single_select',
+				buttonParamsJson: JSON.stringify({
+					title: `${node.buttonText || node.title || 'Select'}`.trim(),
+					sections: [{
+						title: `${node.title || node.name || 'Menu'}`.trim(),
+						rows: node.rows.map((row) => ({
+							id: `${row.id || ''}`.trim(),
+							title: `${row.title || ''}`.trim(),
+							description: `${row.description || ''}`.trim()
+						}))
+					}]
+				})
+			}]
+		};
+
+		if (`${node.title || ''}`.trim()) {
+			content.title = `${node.title || ''}`.trim();
+		}
+		if (`${node.footer || ''}`.trim()) {
+			content.footer = `${node.footer || ''}`.trim();
+		}
+
+		await WAZIPER.process_send_message(
+			chat_id,
+			{ baileys_helper_content: content },
+			"menu_reply",
+			instance_id,
+			chat_id,
+			{ team_id: sessionData.team_id, caption: content.text, type: 3, template: 0 },
+			function () {},
+			'list'
+		);
+
+		return true;
+	},
+
+	send_menu_reply_steps: async function(instance_id, chat_id, sessionData, steps) {
+		if (!Array.isArray(steps) || !steps.length) return false;
+
+		for (let index = 0; index < steps.length; index++) {
+			const step = steps[index] || {};
+			const stepType = `${step.type || 'text'}`.trim();
+			const sendItem = {
+				team_id: sessionData.team_id,
+				caption: `${step.text || ''}`.trim(),
+				media: `${step.media_url || step.mediaUrl || ''}`.trim(),
+				filename: `${step.filename || ''}`.trim(),
+				template: 0,
+				type: 1,
+				media_type: `${step.media_type || step.mediaType || ''}`.trim() || null
+			};
+
+			if (stepType === 'template') {
+				const templateId = `${step.template_id || step.templateId || ''}`.trim();
+				if (!templateId) continue;
+				const template = await Common.db_get("sp_whatsapp_template", [{ ids: templateId }]);
+				if (!template) continue;
+				sendItem.template = templateId;
+				switch (Number(template.type)) {
+					case 1:
+						sendItem.type = 3;
+						break;
+					case 2:
+						sendItem.type = 2;
+						break;
+					case 3:
+						sendItem.type = 4;
+						break;
+					default:
+						sendItem.type = 1;
+				}
+			}
+
+			await WAZIPER.auto_send(
+				instance_id,
+				chat_id,
+				chat_id,
+				"menu_reply",
+				sendItem,
+				false,
+				false,
+				false,
+				function () {}
+			);
+
+			await Common.sleep(1200);
+		}
+
+		return true;
+	},
+
+	menu_reply: async function(instance_id, user_type, message){
+		try {
+			if (user_type !== "user") return false;
+
+			await Common.db_query(`
+				CREATE TABLE IF NOT EXISTS sp_whatsapp_menu_reply (
+					id INT AUTO_INCREMENT PRIMARY KEY,
+					ids VARCHAR(50) NOT NULL,
+					team_id INT NOT NULL,
+					instance_id VARCHAR(100) NOT NULL,
+					name VARCHAR(255) NOT NULL,
+					status TINYINT(1) NOT NULL DEFAULT 1,
+					keywords LONGTEXT NULL,
+					root_node_id VARCHAR(100) NULL,
+					nodes LONGTEXT NULL,
+					changed INT NULL,
+					created INT NULL,
+					INDEX idx_menu_team_instance (team_id, instance_id),
+					INDEX idx_menu_ids (ids)
+				)
+			`);
+
+			await Common.db_query(`
+				CREATE TABLE IF NOT EXISTS sp_whatsapp_menu_session (
+					id INT AUTO_INCREMENT PRIMARY KEY,
+					team_id INT NOT NULL,
+					instance_id VARCHAR(100) NOT NULL,
+					whatsapp VARCHAR(50) NOT NULL,
+					menu_ids VARCHAR(50) NULL,
+					current_node_id VARCHAR(100) NULL,
+					changed DATETIME NULL,
+					created DATETIME NULL,
+					UNIQUE KEY uniq_menu_session (instance_id, whatsapp),
+					INDEX idx_menu_session_contact (team_id, instance_id, whatsapp)
+				)
+			`);
+
+			const chat_id = getReplyJid(message) || message.key.remoteJid;
+			if (!chat_id || chat_id.indexOf('@g.us') !== -1) return false;
+
+			const phone = `${chat_id}`.split('@')[0];
+			const sessionData = await Common.db_get("sp_whatsapp_sessions", [{ instance_id: instance_id }]);
+			if (!sessionData || !sessionData.team_id) return false;
+
+			const selection = WAZIPER.extract_menu_reply_payload(message);
+			const normalizedIncoming = `${selection.text || ''}`.trim().toLowerCase();
+			const session = await Common.db_get("sp_whatsapp_menu_session", [
+				{ instance_id: instance_id },
+				{ whatsapp: phone }
+			]);
+
+			if (session && session.menu_ids) {
+				const flow = await Common.db_get("sp_whatsapp_menu_reply", [
+					{ ids: session.menu_ids },
+					{ instance_id: instance_id },
+					{ team_id: sessionData.team_id },
+					{ status: 1 }
+				]);
+
+				if (flow && flow.nodes) {
+					const nodes = JSON.parse(flow.nodes || '[]');
+					const currentNode = Array.isArray(nodes)
+						? nodes.find((item) => `${item.id || ''}` === `${session.current_node_id || ''}`)
+						: null;
+					const matchedRow = WAZIPER.menu_reply_match_row(currentNode, selection);
+
+					if (matchedRow) {
+						const action = matchedRow.action || {};
+						if (`${action.type || ''}` === 'openNode') {
+							const targetNode = nodes.find((item) => `${item.id || ''}` === `${action.next_node_id || action.nextNodeId || ''}`);
+							if (targetNode) {
+								await WAZIPER.send_menu_reply_node(instance_id, chat_id, sessionData, targetNode);
+								await Common.db_update("sp_whatsapp_menu_session", [{
+									current_node_id: `${targetNode.id || ''}`,
+									changed: new Date()
+								}, {
+									instance_id: instance_id,
+									whatsapp: phone
+								}]);
+								return true;
+							}
+						} else {
+							await WAZIPER.send_menu_reply_steps(instance_id, chat_id, sessionData, action.steps || []);
+							await Common.db_delete("sp_whatsapp_menu_session", [
+								{ instance_id: instance_id },
+								{ whatsapp: phone }
+							]);
+							return true;
+						}
+					}
+				}
+			}
+
+			if (!normalizedIncoming) return false;
+
+			const flows = await Common.db_fetch("sp_whatsapp_menu_reply", [
+				{ instance_id: instance_id },
+				{ team_id: sessionData.team_id },
+				{ status: 1 }
+			]);
+			if (!flows || !flows.length) return false;
+
+			for (let index = 0; index < flows.length; index++) {
+				const flow = flows[index];
+				const keywords = JSON.parse(flow.keywords || '[]');
+				const matched = Array.isArray(keywords) && keywords.some((keyword) => {
+					const cleanKeyword = `${keyword || ''}`.trim().toLowerCase();
+					return cleanKeyword && normalizedIncoming.includes(cleanKeyword);
+				});
+
+				if (!matched) continue;
+
+				const nodes = JSON.parse(flow.nodes || '[]');
+				const rootNode = Array.isArray(nodes)
+					? nodes.find((item) => `${item.id || ''}` === `${flow.root_node_id || ''}`)
+					: null;
+				if (!rootNode) continue;
+
+				await WAZIPER.send_menu_reply_node(instance_id, chat_id, sessionData, rootNode);
+
+				const nowDate = new Date();
+				const existingSession = await Common.db_get("sp_whatsapp_menu_session", [
+					{ instance_id: instance_id },
+					{ whatsapp: phone }
+				]);
+				const payload = {
+					team_id: sessionData.team_id,
+					instance_id: instance_id,
+					whatsapp: phone,
+					menu_ids: flow.ids,
+					current_node_id: `${rootNode.id || ''}`,
+					changed: nowDate
+				};
+
+				if (existingSession) {
+					await Common.db_update("sp_whatsapp_menu_session", [payload, { id: existingSession.id }]);
+				} else {
+					payload.created = nowDate;
+					await Common.db_insert("sp_whatsapp_menu_session", payload);
+				}
+
+				return true;
+			}
+
+			return false;
+		} catch (error) {
+			console.error('[Menu Reply] Error:', error.message);
+			return false;
+		}
+	},
+
+	welcome_message: async function(instance_id, user_type, message){
+		try {
+			if (user_type !== "user") return false;
+
+			await Common.db_query(`
+				CREATE TABLE IF NOT EXISTS sp_whatsapp_welcome_message (
+					id INT AUTO_INCREMENT PRIMARY KEY,
+					ids VARCHAR(50) NOT NULL,
+					team_id INT NOT NULL,
+					instance_id VARCHAR(100) NOT NULL,
+					name VARCHAR(255) NOT NULL,
+					status TINYINT(1) NOT NULL DEFAULT 1,
+					steps LONGTEXT NULL,
+					changed INT NULL,
+					created INT NULL,
+					INDEX idx_welcome_team_instance (team_id, instance_id),
+					INDEX idx_welcome_ids (ids)
+				)
+			`);
+
+			await Common.db_query(`
+				CREATE TABLE IF NOT EXISTS sp_whatsapp_welcome_log (
+					id INT AUTO_INCREMENT PRIMARY KEY,
+					team_id INT NOT NULL,
+					instance_id VARCHAR(100) NOT NULL,
+					whatsapp VARCHAR(50) NOT NULL,
+					welcome_ids VARCHAR(50) NULL,
+					first_incoming_at DATETIME NULL,
+					last_welcome_sent_at DATETIME NULL,
+					total_sent INT NOT NULL DEFAULT 0,
+					created DATETIME NULL,
+					changed DATETIME NULL,
+					UNIQUE KEY uniq_welcome_contact (instance_id, whatsapp),
+					INDEX idx_welcome_contact (team_id, instance_id, whatsapp)
+				)
+			`);
+
+			const chat_id = getReplyJid(message) || message.key.remoteJid;
+			if (!chat_id || chat_id.indexOf('@g.us') !== -1) return false;
+
+			const phone = `${chat_id}`.split('@')[0];
+			const sessionData = await Common.db_get("sp_whatsapp_sessions", [{ instance_id: instance_id }]);
+			if (!sessionData || !sessionData.team_id) return false;
+
+			const flow = await Common.db_get("sp_whatsapp_welcome_message", [
+				{ instance_id: instance_id },
+				{ team_id: sessionData.team_id },
+				{ status: 1 }
+			]);
+			if (!flow || !flow.steps) return false;
+
+			const existingLog = await Common.db_get("sp_whatsapp_welcome_log", [
+				{ instance_id: instance_id },
+				{ whatsapp: phone }
+			]);
+
+			if (existingLog) {
+				return false;
+			}
+
+			const nowDate = new Date();
+			await Common.db_insert("sp_whatsapp_welcome_log", {
+				team_id: sessionData.team_id,
+				instance_id: instance_id,
+				whatsapp: phone,
+				welcome_ids: flow.ids,
+				first_incoming_at: nowDate,
+				last_welcome_sent_at: null,
+				total_sent: 0,
+				created: nowDate,
+				changed: nowDate
+			});
+
+			const steps = JSON.parse(flow.steps);
+			if (!Array.isArray(steps) || steps.length === 0) return false;
+
+			for (let index = 0; index < steps.length; index++) {
+				const step = steps[index] || {};
+				const stepType = `${step.type || 'text'}`.trim();
+				const item = {
+					team_id: sessionData.team_id,
+					caption: `${step.text || ''}`.trim(),
+					media: `${step.media_url || ''}`.trim(),
+					filename: `${step.filename || ''}`.trim(),
+					template: 0,
+					type: 1,
+					media_type: null
+				};
+
+				if (stepType === 'template') {
+					const templateId = `${step.template_id || ''}`.trim();
+					if (!templateId) {
+						continue;
+					}
+					const template = await Common.db_get("sp_whatsapp_template", [{ ids: templateId }]);
+					if (!template) {
+						continue;
+					}
+					item.template = templateId;
+					switch (Number(template.type)) {
+						case 1:
+							item.type = 3;
+							break;
+						case 2:
+							item.type = 2;
+							break;
+						case 3:
+							item.type = 4;
+							break;
+						default:
+							item.type = 1;
+					}
+				} else if (stepType === 'media') {
+					item.type = 1;
+					item.media_type = `${step.media_type || 'image'}`.trim();
+				}
+
+				await WAZIPER.auto_send(
+					instance_id,
+					chat_id,
+					chat_id,
+					"welcome_message",
+					item,
+					false,
+					false,
+					false,
+					function () {}
+				);
+
+				await Common.db_update("sp_whatsapp_welcome_log", [{
+					last_welcome_sent_at: new Date(),
+					total_sent: index + 1,
+					changed: new Date()
+				}, {
+					instance_id: instance_id,
+					whatsapp: phone
+				}]);
+
+				await Common.sleep(1500);
+			}
+
+			return true;
+		} catch (error) {
+			console.error('[Welcome Message] Error:', error.message);
+			return false;
+		}
+	},
+
+	keyword_reply: async function(instance_id, user_type, message){
+		try {
+			if (user_type !== "user") return false;
+
+			await Common.db_query(`
+				CREATE TABLE IF NOT EXISTS sp_whatsapp_keyword_reply (
+					id INT AUTO_INCREMENT PRIMARY KEY,
+					ids VARCHAR(50) NOT NULL,
+					team_id INT NOT NULL,
+					instance_id VARCHAR(100) NOT NULL,
+					name VARCHAR(255) NOT NULL,
+					status TINYINT(1) NOT NULL DEFAULT 1,
+					keywords LONGTEXT NULL,
+					steps LONGTEXT NULL,
+					changed INT NULL,
+					created INT NULL,
+					INDEX idx_keyword_team_instance (team_id, instance_id),
+					INDEX idx_keyword_ids (ids)
+				)
+			`);
+
+			const chat_id = getReplyJid(message) || message.key.remoteJid;
+			if (!chat_id || chat_id.indexOf('@g.us') !== -1) return false;
+
+			let incomingText = '';
+			if (message.message?.conversation) {
+				incomingText = message.message.conversation;
+			} else if (message.message?.extendedTextMessage?.text) {
+				incomingText = message.message.extendedTextMessage.text;
+			} else if (message.message?.interactiveResponseMessage?.body?.text) {
+				incomingText = message.message.interactiveResponseMessage.body.text;
+			}
+
+			incomingText = `${incomingText}`.trim().toLowerCase();
+			if (!incomingText) return false;
+
+			const sessionData = await Common.db_get("sp_whatsapp_sessions", [{ instance_id: instance_id }]);
+			if (!sessionData || !sessionData.team_id) return false;
+
+			const items = await Common.db_fetch("sp_whatsapp_keyword_reply", [
+				{ instance_id: instance_id },
+				{ team_id: sessionData.team_id },
+				{ status: 1 }
+			]);
+			if (!items || !items.length) return false;
+
+			for (let flowIndex = 0; flowIndex < items.length; flowIndex++) {
+				const itemRow = items[flowIndex];
+				const keywords = JSON.parse(itemRow.keywords || '[]');
+				const matched = Array.isArray(keywords) && keywords.some((keyword) => {
+					const cleanKeyword = `${keyword || ''}`.trim().toLowerCase();
+					return cleanKeyword && incomingText.includes(cleanKeyword);
+				});
+
+				if (!matched) continue;
+
+				const steps = JSON.parse(itemRow.steps || '[]');
+				if (!Array.isArray(steps) || !steps.length) return false;
+
+				for (let index = 0; index < steps.length; index++) {
+					const step = steps[index] || {};
+					const stepType = `${step.type || 'text'}`.trim();
+					const sendItem = {
+						team_id: sessionData.team_id,
+						caption: `${step.text || ''}`.trim(),
+						media: '',
+						filename: '',
+						template: 0,
+						type: 1,
+						media_type: null
+					};
+
+					if (stepType === 'template') {
+						const templateId = `${step.template_id || ''}`.trim();
+						if (!templateId) continue;
+						const template = await Common.db_get("sp_whatsapp_template", [{ ids: templateId }]);
+						if (!template) continue;
+						sendItem.template = templateId;
+						switch (Number(template.type)) {
+							case 1:
+								sendItem.type = 3;
+								break;
+							case 2:
+								sendItem.type = 2;
+								break;
+							case 3:
+								sendItem.type = 4;
+								break;
+							default:
+								sendItem.type = 1;
+						}
+					}
+
+					await WAZIPER.auto_send(
+						instance_id,
+						chat_id,
+						chat_id,
+						"keyword_reply",
+						sendItem,
+						false,
+						false,
+						false,
+						function () {}
+					);
+
+					await Common.sleep(1200);
+				}
+
+				return true;
+			}
+
+			return false;
+		} catch (error) {
+			console.error('[Keyword Reply] Error:', error.message);
+			return false;
 		}
 	},
 	

@@ -1,4 +1,5 @@
 import 'package:autoreply/core/theme/app_colors.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
 import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:autoreply/features/whatsapp/models/whatsapp_group_model.dart';
 import 'package:autoreply/features/whatsapp/services/whatsapp_api_service.dart';
@@ -14,6 +15,7 @@ class GroupMessageScreen extends StatefulWidget {
 class _GroupMessageScreenState extends State<GroupMessageScreen> {
   final WhatsappApiService _api = WhatsappApiService();
   final ServerSyncService _syncService = ServerSyncService();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
   final TextEditingController _messageCtrl = TextEditingController();
 
   List<WhatsappGroupModel> _groups = [];
@@ -79,6 +81,20 @@ class _GroupMessageScreenState extends State<GroupMessageScreen> {
       return;
     }
 
+    try {
+      await _subscriptionService.ensurePremiumAccess(
+        message: 'This is a premium feature. Free users can view groups but cannot send messages in groups.',
+      );
+    } on SubscriptionAccessException catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+      return;
+    }
+
     setState(() => _isSending = true);
     try {
       final instanceId = await _syncService.getActiveInstanceId();
@@ -87,6 +103,7 @@ class _GroupMessageScreenState extends State<GroupMessageScreen> {
         number: group.id,
         message: message,
       );
+      await _subscriptionService.recordSuccessfulSend(1);
 
       if (!mounted) return;
       _messageCtrl.clear();
@@ -110,6 +127,8 @@ class _GroupMessageScreenState extends State<GroupMessageScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final subscription = _subscriptionService.currentUserNotifier.value;
+    final isPremiumUser = subscription?.isPremium ?? false;
     final filteredGroups = _groups.where((group) {
       final q = _search.toLowerCase();
       return group.name.toLowerCase().contains(q) ||
@@ -317,6 +336,21 @@ class _GroupMessageScreenState extends State<GroupMessageScreen> {
               ),
               child: Column(
                 children: [
+                  if (!isPremiumUser)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: const Text(
+                        'Free users can view groups only. Upgrade to premium to send messages in groups.',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
                   if (_selectedGroup != null)
                     Align(
                       alignment: Alignment.centerLeft,
@@ -350,7 +384,7 @@ class _GroupMessageScreenState extends State<GroupMessageScreen> {
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton.icon(
-                      onPressed: _isSending ? null : _sendMessage,
+                      onPressed: (!isPremiumUser || _isSending) ? null : _sendMessage,
                       icon: _isSending
                           ? const SizedBox(
                               width: 16,
@@ -358,7 +392,13 @@ class _GroupMessageScreenState extends State<GroupMessageScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                             )
                           : const Icon(Icons.send_rounded),
-                      label: Text(_isSending ? 'Sending...' : 'Send to Group'),
+                      label: Text(
+                        !isPremiumUser
+                            ? 'Premium Required'
+                            : _isSending
+                                ? 'Sending...'
+                                : 'Send to Group',
+                      ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primaryBlue,
                         foregroundColor: Colors.white,
