@@ -4,10 +4,19 @@ import 'package:autoreply/features/contacts/screens/contact_groups_screen.dart';
 import 'package:autoreply/features/whatsapp/screens/whatsapp_connect_screen.dart';
 import 'package:autoreply/features/whatsapp/screens/group_message_screen.dart';
 import 'package:autoreply/features/group_bulk_sender/screens/group_bulk_sender_screen.dart';
+import 'package:autoreply/features/group_sender_status/screens/group_sender_status_screen.dart';
+import 'dart:async';
+import 'package:autoreply/features/autoreply/screens/autoreply_dashboard_screen.dart';
 import 'package:autoreply/features/whatsapp/services/whatsapp_api_service.dart';
 import 'package:autoreply/features/campaigns/screens/campaign_wizard_screen.dart';
+import 'package:autoreply/features/campaign_status/screens/campaign_status_screen.dart';
 import 'package:autoreply/features/auth/google_auth/services/google_auth_service.dart';
 import 'package:autoreply/features/auth/google_auth/screens/google_sign_in_screen.dart';
+import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/screens/subscription_profile_screen.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
+import 'package:autoreply/features/subscription/widgets/premium_feature_dialog.dart';
+import 'package:autoreply/features/info/screens/app_info_screens.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 
@@ -25,11 +34,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final WhatsappApiService _whatsappApiService = WhatsappApiService();
   final GoogleAuthService _authService = GoogleAuthService();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
   late AnimationController _cardAnimController;
   late AnimationController _fabController;
   late AnimationController _drawerIconController;
   late AnimationController _marqueeController;
+  Timer? _premiumBannerHideTimer;
   bool _isLoadingLinkedAccount = true;
+  bool _hidePremiumHeroBanner = false;
   ActiveWhatsappInstance? _activeInstance;
   Map<String, String> _userInfo = {};
 
@@ -37,14 +49,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _cardAnimController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 800));
+      vsync: this,
+      duration: const Duration(milliseconds: 800),
+    );
     _fabController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 600));
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
     _drawerIconController = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 350));
+      vsync: this,
+      duration: const Duration(milliseconds: 350),
+    );
     _marqueeController = AnimationController(
-        vsync: this, duration: const Duration(seconds: 8))
-      ..repeat();
+      vsync: this,
+      duration: const Duration(seconds: 8),
+    )..repeat();
     // Start animations after build
     Future.delayed(const Duration(milliseconds: 200), () {
       if (mounted) {
@@ -52,8 +71,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _fabController.forward();
       }
     });
+    _subscriptionService.currentUserNotifier.addListener(
+      _handleSubscriptionChanged,
+    );
     _loadLinkedWhatsapp();
     _loadUserInfo();
+    _syncPlanOnOpen();
+  }
+
+  Future<void> _syncPlanOnOpen() async {
+    await _subscriptionService.syncPlanFromPanel();
   }
 
   Future<void> _loadUserInfo() async {
@@ -101,11 +128,71 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _subscriptionService.currentUserNotifier.removeListener(
+      _handleSubscriptionChanged,
+    );
+    _premiumBannerHideTimer?.cancel();
     _cardAnimController.dispose();
     _fabController.dispose();
     _drawerIconController.dispose();
     _marqueeController.dispose();
     super.dispose();
+  }
+
+  void _handleSubscriptionChanged() {
+    _schedulePremiumBannerVisibility(
+      _subscriptionService.currentUserNotifier.value,
+    );
+  }
+
+  void _schedulePremiumBannerVisibility(AppUserSubscription? subscription) {
+    _premiumBannerHideTimer?.cancel();
+
+    if (subscription == null || !subscription.isPremium) {
+      if (_hidePremiumHeroBanner && mounted) {
+        setState(() {
+          _hidePremiumHeroBanner = false;
+        });
+      }
+      return;
+    }
+
+    final activationTime = subscription.premiumActivatedAt;
+    if (activationTime == null) {
+      if (_hidePremiumHeroBanner && mounted) {
+        setState(() {
+          _hidePremiumHeroBanner = false;
+        });
+      }
+      return;
+    }
+
+    final hideAt = activationTime.add(const Duration(minutes: 5));
+    final remaining = hideAt.difference(DateTime.now());
+
+    if (remaining <= Duration.zero) {
+      if (!_hidePremiumHeroBanner && mounted) {
+        setState(() {
+          _hidePremiumHeroBanner = true;
+        });
+      }
+      return;
+    }
+
+    if (_hidePremiumHeroBanner && mounted) {
+      setState(() {
+        _hidePremiumHeroBanner = false;
+      });
+    }
+
+    _premiumBannerHideTimer = Timer(remaining, () {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _hidePremiumHeroBanner = true;
+      });
+    });
   }
 
   Future<void> _loadLinkedWhatsapp() async {
@@ -114,7 +201,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
 
     try {
-      final activeInstance = await _whatsappApiService.getSavedOrActiveInstance();
+      final activeInstance = await _whatsappApiService
+          .getSavedOrActiveInstance();
+      if (activeInstance != null && activeInstance.instanceId.isNotEmpty) {
+        await _subscriptionService.updateWhatsappSession(
+          sessionId: activeInstance.instanceId,
+        );
+      }
       if (!mounted) return;
       setState(() {
         _activeInstance = activeInstance;
@@ -163,7 +256,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               children: [
                 _buildAppBar(),
                 const SizedBox(height: 6),
-                Expanded(child: _buildDashboardContent()),
+                Expanded(
+                  child: ValueListenableBuilder<AppUserSubscription?>(
+                    valueListenable: _subscriptionService.currentUserNotifier,
+                    builder: (context, subscription, _) {
+                      return _buildDashboardContent(subscription);
+                    },
+                  ),
+                ),
               ],
             ),
           ),
@@ -200,7 +300,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 borderRadius: BorderRadius.circular(18),
                 child: _MarqueeWidget(
                   controller: _marqueeController,
-                  text: '🚀 ChatsFlow Marketing  •  Bulk Messaging  •  Smart Campaigns  •  WhatsApp Automation  •  ',
+                  text:
+                      '🚀 ChatsFlow Marketing  •  Bulk Messaging  •  Smart Campaigns  •  WhatsApp Automation  •  ',
                 ),
               ),
             ),
@@ -219,7 +320,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             ),
             child: IconButton(
-              icon: const Icon(Icons.notifications_outlined, color: Colors.white, size: 20),
+              icon: const Icon(
+                Icons.notifications_outlined,
+                color: Colors.white,
+                size: 20,
+              ),
               padding: EdgeInsets.zero,
               onPressed: () {},
             ),
@@ -228,7 +333,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           // User Profile Menu
           PopupMenuButton<String>(
             offset: const Offset(0, 45),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
             elevation: 8,
             child: Container(
               width: 38,
@@ -251,7 +358,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         fit: BoxFit.cover,
                       ),
                     )
-                  : const Icon(Icons.account_circle, color: Colors.white, size: 24),
+                  : const Icon(
+                      Icons.account_circle,
+                      color: Colors.white,
+                      size: 24,
+                    ),
             ),
             itemBuilder: (context) => [
               PopupMenuItem(
@@ -261,11 +372,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   children: [
                     Text(
                       _userInfo['name'] ?? 'User',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
                     ),
                     Text(
                       _userInfo['email'] ?? '',
-                      style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
@@ -298,12 +415,28 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   children: [
                     Icon(Icons.logout, color: Colors.red, size: 18),
                     SizedBox(width: 10),
-                    Text('Sign Out', style: TextStyle(color: Colors.red, fontSize: 13)),
+                    Text(
+                      'Sign Out',
+                      style: TextStyle(color: Colors.red, fontSize: 13),
+                    ),
                   ],
                 ),
               ),
             ],
             onSelected: (value) async {
+              if (value == 'profile') {
+                if (!mounted) {
+                  return;
+                }
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const SubscriptionProfileScreen(),
+                  ),
+                );
+                return;
+              }
+
               if (value == 'signout') {
                 await _handleSignOut();
               }
@@ -314,15 +447,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildDashboardContent() {
+  Widget _buildDashboardContent(AppUserSubscription? subscription) {
     final linkedSubtitle = _isLoadingLinkedAccount
         ? 'Checking linked WhatsApp...'
         : _activeInstance != null
-            ? (_activeInstance!.linkedNumber?.isNotEmpty ?? false)
-                ? 'Linked: ${_activeInstance!.linkedNumber}'
-                : 'Linked successfully'
-            : 'Link your WhatsApp account';
-    final linkedTitle = _activeInstance != null ? 'WhatsApp Linked' : 'Connect WhatsApp';
+        ? (_activeInstance!.linkedNumber?.isNotEmpty ?? false)
+              ? 'Linked: ${_activeInstance!.linkedNumber}'
+              : 'Linked successfully'
+        : 'Link your WhatsApp account';
+    final linkedTitle = _activeInstance != null
+        ? 'WhatsApp Linked'
+        : 'Connect WhatsApp';
 
     final connectWhatsApp = CardData(
       title: linkedTitle,
@@ -331,6 +466,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       gradientColors: [const Color(0xFF25D366), const Color(0xFF128C7E)],
       iconBgColor: const Color(0xFF25D366),
       delay: 0,
+    );
+
+    final autoReplyCard = CardData(
+      title: 'AutoReply',
+      subtitle: 'Reply template, welcome, keyword and menu automation',
+      icon: Icons.auto_awesome_rounded,
+      gradientColors: [const Color(0xFF43CEA2), const Color(0xFF185A9D)],
+      iconBgColor: const Color(0xFF43CEA2),
+      delay: 50,
     );
 
     // Section 1 - Messaging Tools
@@ -391,18 +535,31 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     return Container(
       decoration: const BoxDecoration(
-        color: Color(0xFFE8EEF5), // Slightly darker blue-grey to make white cards pop
+        color: Color(
+          0xFFE8EEF5,
+        ), // Slightly darker blue-grey to make white cards pop
         borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(28), topRight: Radius.circular(28)),
+          topLeft: Radius.circular(28),
+          topRight: Radius.circular(28),
+        ),
       ),
       child: ClipRRect(
         borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(28), topRight: Radius.circular(28)),
+          topLeft: Radius.circular(28),
+          topRight: Radius.circular(28),
+        ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(0, 20, 0, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (!_shouldHideSubscriptionBanner(subscription)) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _buildSubscriptionBanner(subscription),
+                ),
+                const SizedBox(height: 14),
+              ],
               // WhatsApp Connect Card (full width)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -415,7 +572,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     onTap: () async {
                       final connected = await Navigator.push<bool>(
                         context,
-                        MaterialPageRoute(builder: (context) => const WhatsappConnectScreen()),
+                        MaterialPageRoute(
+                          builder: (context) => const WhatsappConnectScreen(),
+                        ),
                       );
 
                       await _loadLinkedWhatsapp();
@@ -437,6 +596,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   ),
                 ),
               ),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: AnimatedCardWrapper(
+                  controller: _cardAnimController,
+                  delay: autoReplyCard.delay,
+                  child: _WhatsAppConnectCard(
+                    data: autoReplyCard,
+                    isLoading: false,
+                    subtitleMarqueeController: _marqueeController,
+                    onTap: _openAutoReplyOrShowPremium,
+                  ),
+                ),
+              ),
               const SizedBox(height: 22),
               // Section 1: Messaging
               _buildSectionHeader('📨  Messaging', 'Send messages & campaigns'),
@@ -444,7 +617,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               _buildHorizontalCardRow(messagingCards, sectionIndex: 0),
               const SizedBox(height: 22),
               // Section 2: Management
-              _buildSectionHeader('⚙️  Management', 'Contacts, templates & more'),
+              _buildSectionHeader(
+                '⚙️  Management',
+                'Contacts, templates & more',
+              ),
               const SizedBox(height: 10),
               _buildHorizontalCardRow(managementCards, sectionIndex: 1),
             ],
@@ -483,7 +659,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildHorizontalCardRow(List<CardData> cards, {required int sectionIndex}) {
+  Widget _buildHorizontalCardRow(
+    List<CardData> cards, {
+    required int sectionIndex,
+  }) {
     return SizedBox(
       height: 128,
       child: ListView.builder(
@@ -507,33 +686,178 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  void _openAutoReplyOrShowPremium() {
+    if (!(_subscriptionService.currentUserNotifier.value?.isPremium ?? false)) {
+      PremiumFeatureDialog.show(context);
+      return;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const AutoReplyDashboardScreen()),
+    );
+  }
+
   void _handleCardTap(int sectionIndex, int index) {
     if (sectionIndex == 0) {
       // Messaging section
       switch (index) {
         case 0: // Send Message
-          Navigator.push(context, MaterialPageRoute(builder: (context) => const CampaignWizardScreen()));
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const CampaignWizardScreen(),
+            ),
+          );
           break;
         case 1: // Group Message
-          Navigator.push(context, MaterialPageRoute(builder: (context) => const GroupMessageScreen()));
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const GroupMessageScreen()),
+          );
           break;
         case 2: // Group Sender
-          Navigator.push(context, MaterialPageRoute(builder: (context) => const GroupBulkSenderScreen()));
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const GroupBulkSenderScreen(),
+            ),
+          );
           break;
       }
     } else if (sectionIndex == 1) {
       // Management section
       switch (index) {
         case 0: // Contacts
-          Navigator.push(context, MaterialPageRoute(builder: (context) => const ContactGroupsScreen()));
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const ContactGroupsScreen(),
+            ),
+          );
           break;
         case 1: // Templates
-          Navigator.push(context, MaterialPageRoute(builder: (context) => const TemplateLibraryScreen()));
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const TemplateLibraryScreen(),
+            ),
+          );
           break;
         case 2: // Settings
           break;
+        case 3: // AutoReply
+          _openAutoReplyOrShowPremium();
+          break;
       }
     }
+  }
+
+  Widget _buildSubscriptionBanner(AppUserSubscription? subscription) {
+    final planLabel = subscription?.planLabel ?? 'Free';
+    final isPremium = subscription?.isPremium ?? false;
+    final messagesLeft =
+        subscription?.freeMessagesLeft ?? AppUserSubscription.freeMessageLimit;
+    final sessionCount = subscription?.sessionCount ?? 0;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isPremium
+              ? const [Color(0xFF0F9D58), Color(0xFF34A853)]
+              : const [Color(0xFF1D3557), Color(0xFF457B9D)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.workspace_premium_rounded, color: Colors.white),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$planLabel Plan',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  isPremium ? 'Unlimited' : '$messagesLeft left',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () async {
+                  await _subscriptionService.syncPlanFromPanel();
+                  if (!context.mounted) {
+                    return;
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Plan synced from panel')),
+                  );
+                },
+                icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                tooltip: 'Sync plan',
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            isPremium
+                ? 'Premium user visible in app. Group messaging and autoreply unlocked.'
+                : 'Free user visible in app. 10 direct messages allowed, group send locked, autoreply premium only.',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.9),
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Email: ${subscription?.email ?? _userInfo['email'] ?? ''}',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.85),
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'WhatsApp sessions: $sessionCount',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.85),
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool _shouldHideSubscriptionBanner(AppUserSubscription? subscription) {
+    if (!(subscription?.isPremium ?? false)) {
+      return false;
+    }
+    return _hidePremiumHeroBanner;
   }
 
   Widget _buildQuickStats() {
@@ -564,7 +888,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         children: [
           Row(
             children: [
-              const Icon(Icons.analytics_rounded, color: Colors.white, size: 18),
+              const Icon(
+                Icons.analytics_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               const Text(
                 'Quick Overview',
@@ -583,7 +911,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 ),
                 child: const Text(
                   'Today',
-                  style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ],
@@ -645,15 +977,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 class _MarqueeWidget extends StatelessWidget {
   final AnimationController controller;
   final String text;
+  final double fontSize;
+  final FontWeight fontWeight;
+  final Color? textColor;
 
-  const _MarqueeWidget({required this.controller, required this.text});
+  const _MarqueeWidget({
+    required this.controller,
+    required this.text,
+    this.fontSize = 13,
+    this.fontWeight = FontWeight.w500,
+    this.textColor,
+  });
 
   @override
   Widget build(BuildContext context) {
     final textStyle = TextStyle(
-      color: Colors.white.withValues(alpha: 0.95),
-      fontSize: 13,
-      fontWeight: FontWeight.w500,
+      color: textColor ?? Colors.white.withValues(alpha: 0.95),
+      fontSize: fontSize,
+      fontWeight: fontWeight,
       letterSpacing: 0.3,
       height: 1.0,
     );
@@ -664,16 +1005,14 @@ class _MarqueeWidget extends StatelessWidget {
         return LayoutBuilder(
           builder: (context, constraints) {
             final textPainter = TextPainter(
-              text: TextSpan(
-                text: text,
-                style: textStyle,
-              ),
+              text: TextSpan(text: text, style: textStyle),
               maxLines: 1,
               textDirection: TextDirection.ltr,
             )..layout();
             final textWidth = textPainter.width;
             final totalWidth = textWidth + constraints.maxWidth;
-            final offset = constraints.maxWidth - (controller.value * totalWidth);
+            final offset =
+                constraints.maxWidth - (controller.value * totalWidth);
 
             return ClipRect(
               child: Stack(
@@ -713,7 +1052,11 @@ class DrawerToggleButton extends StatelessWidget {
   final AnimationController controller;
   final VoidCallback onTap;
 
-  const DrawerToggleButton({super.key, required this.controller, required this.onTap});
+  const DrawerToggleButton({
+    super.key,
+    required this.controller,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -749,6 +1092,14 @@ class AppDrawer extends StatelessWidget {
   final VoidCallback onSignOut;
 
   const AppDrawer({super.key, required this.userInfo, required this.onSignOut});
+
+  void _openScreen(BuildContext context, Widget screen) {
+    Navigator.pop(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => screen),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -809,10 +1160,35 @@ class AppDrawer extends StatelessWidget {
                           ),
                           _DrawerMenuItem(
                             icon: Icons.campaign_rounded,
-                            title: 'Campaigns',
-                            subtitle: 'Manage campaigns',
+                            title: 'Campaign Status',
+                            subtitle: 'View all campaign history',
                             accentColor: const Color(0xFF38EF7D),
-                            onTap: () => Navigator.pop(context),
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const CampaignStatusScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          _DrawerMenuItem(
+                            icon: Icons.hub_rounded,
+                            title: 'Group Sender Status',
+                            subtitle: 'View group sender history',
+                            accentColor: const Color(0xFFF093FB),
+                            onTap: () {
+                              Navigator.pop(context);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const GroupSenderStatusScreen(),
+                                ),
+                              );
+                            },
                           ),
                           const SizedBox(height: 6),
                           _buildDrawerDivider(),
@@ -822,35 +1198,36 @@ class AppDrawer extends StatelessWidget {
                             title: 'Privacy Policy',
                             subtitle: 'View policy',
                             accentColor: const Color(0xFFFBC2EB),
-                            onTap: () => Navigator.pop(context),
+                            onTap: () => _openScreen(
+                              context,
+                              const PrivacyPolicyScreen(),
+                            ),
                           ),
                           _DrawerMenuItem(
                             icon: Icons.info_rounded,
                             title: 'About Us',
                             subtitle: 'Know more',
                             accentColor: const Color(0xFF00F2FE),
-                            onTap: () => Navigator.pop(context),
+                            onTap: () =>
+                                _openScreen(context, const AboutUsScreen()),
                           ),
                           _DrawerMenuItem(
                             icon: Icons.mail_rounded,
                             title: 'Contact Us',
                             subtitle: 'Get in touch',
                             accentColor: const Color(0xFFFA709A),
-                            onTap: () => Navigator.pop(context),
+                            onTap: () =>
+                                _openScreen(context, const ContactUsScreen()),
                           ),
                           _DrawerMenuItem(
-                            icon: Icons.share_rounded,
-                            title: 'Share App',
-                            subtitle: 'Tell your friends',
-                            accentColor: const Color(0xFFFEE140),
-                            onTap: () => Navigator.pop(context),
-                          ),
-                          _DrawerMenuItem(
-                            icon: Icons.star_rounded,
-                            title: 'Rate Us',
-                            subtitle: 'Give feedback',
+                            icon: Icons.gavel_rounded,
+                            title: 'Terms & Conditions',
+                            subtitle: 'Read usage terms',
                             accentColor: const Color(0xFFFFD700),
-                            onTap: () => Navigator.pop(context),
+                            onTap: () => _openScreen(
+                              context,
+                              const TermsAndConditionsScreen(),
+                            ),
                           ),
                         ],
                       ),
@@ -1041,7 +1418,10 @@ class _DrawerMenuItemState extends State<_DrawerMenuItem> {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTapDown: (_) => setState(() => _isHovered = true),
-      onTapUp: (_) { setState(() => _isHovered = false); widget.onTap(); },
+      onTapUp: (_) {
+        setState(() => _isHovered = false);
+        widget.onTap();
+      },
       onTapCancel: () => setState(() => _isHovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -1107,13 +1487,22 @@ class AnimatedCardWrapper extends StatelessWidget {
   final int delay;
   final Widget child;
 
-  const AnimatedCardWrapper({super.key, required this.controller, required this.delay, required this.child});
+  const AnimatedCardWrapper({
+    super.key,
+    required this.controller,
+    required this.delay,
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context) {
     final delayedAnimation = CurvedAnimation(
       parent: controller,
-      curve: Interval(delay / 1000, (delay + 500) / 1000, curve: Curves.easeOutCubic),
+      curve: Interval(
+        delay / 1000,
+        (delay + 500) / 1000,
+        curve: Curves.easeOutCubic,
+      ),
     );
 
     return AnimatedBuilder(
@@ -1136,18 +1525,21 @@ class _WhatsAppConnectCard extends StatefulWidget {
   final CardData data;
   final bool isLoading;
   final VoidCallback onTap;
+  final AnimationController? subtitleMarqueeController;
 
   const _WhatsAppConnectCard({
     required this.data,
     required this.isLoading,
     required this.onTap,
+    this.subtitleMarqueeController,
   });
 
   @override
   State<_WhatsAppConnectCard> createState() => _WhatsAppConnectCardState();
 }
 
-class _WhatsAppConnectCardState extends State<_WhatsAppConnectCard> with SingleTickerProviderStateMixin {
+class _WhatsAppConnectCardState extends State<_WhatsAppConnectCard>
+    with SingleTickerProviderStateMixin {
   late AnimationController _scaleController;
   bool _isPressed = false;
 
@@ -1173,12 +1565,25 @@ class _WhatsAppConnectCardState extends State<_WhatsAppConnectCard> with SingleT
     return AnimatedBuilder(
       animation: _scaleController,
       builder: (context, child) {
-        return Transform.scale(scale: 1.0 - _scaleController.value, child: child);
+        return Transform.scale(
+          scale: 1.0 - _scaleController.value,
+          child: child,
+        );
       },
       child: GestureDetector(
-        onTapDown: (_) { _scaleController.forward(); setState(() => _isPressed = true); },
-        onTapUp: (_) { _scaleController.reverse(); setState(() => _isPressed = false); widget.onTap(); },
-        onTapCancel: () { _scaleController.reverse(); setState(() => _isPressed = false); },
+        onTapDown: (_) {
+          _scaleController.forward();
+          setState(() => _isPressed = true);
+        },
+        onTapUp: (_) {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+          widget.onTap();
+        },
+        onTapCancel: () {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+        },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.all(14),
@@ -1238,16 +1643,31 @@ class _WhatsAppConnectCardState extends State<_WhatsAppConnectCard> with SingleT
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      widget.data.subtitle,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontWeight: FontWeight.w400,
+                    if (widget.subtitleMarqueeController != null)
+                      SizedBox(
+                        height: 14,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: _MarqueeWidget(
+                            controller: widget.subtitleMarqueeController!,
+                            text: '${widget.data.subtitle}   •   ',
+                            fontSize: 11,
+                            fontWeight: FontWeight.w400,
+                            textColor: Colors.white.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      )
+                    else
+                      Text(
+                        widget.data.subtitle,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.white.withValues(alpha: 0.8),
+                          fontWeight: FontWeight.w400,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
                   ],
                 ),
               ),
@@ -1285,7 +1705,8 @@ class _CompactFeatureCard extends StatefulWidget {
   State<_CompactFeatureCard> createState() => _CompactFeatureCardState();
 }
 
-class _CompactFeatureCardState extends State<_CompactFeatureCard> with SingleTickerProviderStateMixin {
+class _CompactFeatureCardState extends State<_CompactFeatureCard>
+    with SingleTickerProviderStateMixin {
   late AnimationController _scaleController;
   bool _isPressed = false;
 
@@ -1314,12 +1735,25 @@ class _CompactFeatureCardState extends State<_CompactFeatureCard> with SingleTic
     return AnimatedBuilder(
       animation: _scaleController,
       builder: (context, child) {
-        return Transform.scale(scale: 1.0 - _scaleController.value, child: child);
+        return Transform.scale(
+          scale: 1.0 - _scaleController.value,
+          child: child,
+        );
       },
       child: GestureDetector(
-        onTapDown: (_) { _scaleController.forward(); setState(() => _isPressed = true); },
-        onTapUp: (_) { _scaleController.reverse(); setState(() => _isPressed = false); widget.onTap(); },
-        onTapCancel: () { _scaleController.reverse(); setState(() => _isPressed = false); },
+        onTapDown: (_) {
+          _scaleController.forward();
+          setState(() => _isPressed = true);
+        },
+        onTapUp: (_) {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+          widget.onTap();
+        },
+        onTapCancel: () {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+        },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           width: cardWidth,
@@ -1360,7 +1794,9 @@ class _CompactFeatureCardState extends State<_CompactFeatureCard> with SingleTic
                     borderRadius: BorderRadius.circular(11),
                     boxShadow: [
                       BoxShadow(
-                        color: widget.data.gradientColors[0].withValues(alpha: 0.25),
+                        color: widget.data.gradientColors[0].withValues(
+                          alpha: 0.25,
+                        ),
                         blurRadius: 8,
                         offset: const Offset(0, 3),
                       ),
@@ -1400,7 +1836,9 @@ class _CompactFeatureCardState extends State<_CompactFeatureCard> with SingleTic
                     width: 24,
                     height: 24,
                     decoration: BoxDecoration(
-                      color: widget.data.gradientColors[0].withValues(alpha: 0.08),
+                      color: widget.data.gradientColors[0].withValues(
+                        alpha: 0.08,
+                      ),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Icon(
@@ -1431,14 +1869,20 @@ class FeatureCardWidget extends StatefulWidget {
   State<FeatureCardWidget> createState() => _FeatureCardWidgetState();
 }
 
-class _FeatureCardWidgetState extends State<FeatureCardWidget> with SingleTickerProviderStateMixin {
+class _FeatureCardWidgetState extends State<FeatureCardWidget>
+    with SingleTickerProviderStateMixin {
   late AnimationController _scaleController;
   bool _isPressed = false;
 
   @override
   void initState() {
     super.initState();
-    _scaleController = AnimationController(vsync: this, duration: const Duration(milliseconds: 150), lowerBound: 0.0, upperBound: 0.04);
+    _scaleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      lowerBound: 0.0,
+      upperBound: 0.04,
+    );
   }
 
   @override
@@ -1452,12 +1896,25 @@ class _FeatureCardWidgetState extends State<FeatureCardWidget> with SingleTicker
     return AnimatedBuilder(
       animation: _scaleController,
       builder: (context, child) {
-        return Transform.scale(scale: 1.0 - _scaleController.value, child: child);
+        return Transform.scale(
+          scale: 1.0 - _scaleController.value,
+          child: child,
+        );
       },
       child: GestureDetector(
-        onTapDown: (_) { _scaleController.forward(); setState(() => _isPressed = true); },
-        onTapUp: (_) { _scaleController.reverse(); setState(() => _isPressed = false); widget.onTap(); },
-        onTapCancel: () { _scaleController.reverse(); setState(() => _isPressed = false); },
+        onTapDown: (_) {
+          _scaleController.forward();
+          setState(() => _isPressed = true);
+        },
+        onTapUp: (_) {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+          widget.onTap();
+        },
+        onTapCancel: () {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+        },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           decoration: BoxDecoration(
@@ -1465,10 +1922,13 @@ class _FeatureCardWidgetState extends State<FeatureCardWidget> with SingleTicker
             borderRadius: BorderRadius.circular(20),
             boxShadow: [
               BoxShadow(
-                  color: _isPressed ? widget.data.gradientColors[0].withValues(alpha: 0.25) : const Color(0xFF000000).withValues(alpha: 0.06),
-                  blurRadius: _isPressed ? 20 : 12,
-                  offset: const Offset(0, 4),
-                  spreadRadius: _isPressed ? 2 : 0)
+                color: _isPressed
+                    ? widget.data.gradientColors[0].withValues(alpha: 0.25)
+                    : const Color(0xFF000000).withValues(alpha: 0.06),
+                blurRadius: _isPressed ? 20 : 12,
+                offset: const Offset(0, 4),
+                spreadRadius: _isPressed ? 2 : 0,
+              ),
             ],
           ),
           child: Padding(
@@ -1479,9 +1939,21 @@ class _FeatureCardWidgetState extends State<FeatureCardWidget> with SingleTicker
                   width: 60,
                   height: 60,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: widget.data.gradientColors),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: widget.data.gradientColors,
+                    ),
                     borderRadius: BorderRadius.circular(16),
-                    boxShadow: [BoxShadow(color: widget.data.gradientColors[0].withValues(alpha: 0.3), blurRadius: 10, offset: const Offset(0, 4))],
+                    boxShadow: [
+                      BoxShadow(
+                        color: widget.data.gradientColors[0].withValues(
+                          alpha: 0.3,
+                        ),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
                   ),
                   child: Icon(widget.data.icon, color: Colors.white, size: 30),
                 ),
@@ -1518,8 +1990,17 @@ class _FeatureCardWidgetState extends State<FeatureCardWidget> with SingleTicker
                 Container(
                   width: 36,
                   height: 36,
-                  decoration: BoxDecoration(color: widget.data.gradientColors[0].withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
-                  child: Icon(Icons.arrow_forward_ios_rounded, size: 16, color: widget.data.gradientColors[0]),
+                  decoration: BoxDecoration(
+                    color: widget.data.gradientColors[0].withValues(
+                      alpha: 0.08,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 16,
+                    color: widget.data.gradientColors[0],
+                  ),
                 ),
               ],
             ),
@@ -1533,20 +2014,30 @@ class _FeatureCardWidgetState extends State<FeatureCardWidget> with SingleTicker
 class GridFeatureCardWidget extends StatefulWidget {
   final CardData data;
   final VoidCallback onTap;
-  const GridFeatureCardWidget({super.key, required this.data, required this.onTap});
+  const GridFeatureCardWidget({
+    super.key,
+    required this.data,
+    required this.onTap,
+  });
 
   @override
   State<GridFeatureCardWidget> createState() => _GridFeatureCardWidgetState();
 }
 
-class _GridFeatureCardWidgetState extends State<GridFeatureCardWidget> with SingleTickerProviderStateMixin {
+class _GridFeatureCardWidgetState extends State<GridFeatureCardWidget>
+    with SingleTickerProviderStateMixin {
   late AnimationController _scaleController;
   bool _isPressed = false;
 
   @override
   void initState() {
     super.initState();
-    _scaleController = AnimationController(vsync: this, duration: const Duration(milliseconds: 150), lowerBound: 0.0, upperBound: 0.04);
+    _scaleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      lowerBound: 0.0,
+      upperBound: 0.04,
+    );
   }
 
   @override
@@ -1560,12 +2051,25 @@ class _GridFeatureCardWidgetState extends State<GridFeatureCardWidget> with Sing
     return AnimatedBuilder(
       animation: _scaleController,
       builder: (context, child) {
-        return Transform.scale(scale: 1.0 - _scaleController.value, child: child);
+        return Transform.scale(
+          scale: 1.0 - _scaleController.value,
+          child: child,
+        );
       },
       child: GestureDetector(
-        onTapDown: (_) { _scaleController.forward(); setState(() => _isPressed = true); },
-        onTapUp: (_) { _scaleController.reverse(); setState(() => _isPressed = false); widget.onTap(); },
-        onTapCancel: () { _scaleController.reverse(); setState(() => _isPressed = false); },
+        onTapDown: (_) {
+          _scaleController.forward();
+          setState(() => _isPressed = true);
+        },
+        onTapUp: (_) {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+          widget.onTap();
+        },
+        onTapCancel: () {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+        },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           decoration: BoxDecoration(
@@ -1573,10 +2077,13 @@ class _GridFeatureCardWidgetState extends State<GridFeatureCardWidget> with Sing
             borderRadius: BorderRadius.circular(20),
             boxShadow: [
               BoxShadow(
-                  color: _isPressed ? widget.data.gradientColors[0].withValues(alpha: 0.25) : const Color(0xFF000000).withValues(alpha: 0.06),
-                  blurRadius: _isPressed ? 16 : 10,
-                  offset: const Offset(0, 4),
-                  spreadRadius: _isPressed ? 1 : 0)
+                color: _isPressed
+                    ? widget.data.gradientColors[0].withValues(alpha: 0.25)
+                    : const Color(0xFF000000).withValues(alpha: 0.06),
+                blurRadius: _isPressed ? 16 : 10,
+                offset: const Offset(0, 4),
+                spreadRadius: _isPressed ? 1 : 0,
+              ),
             ],
           ),
           child: Padding(
@@ -1588,9 +2095,21 @@ class _GridFeatureCardWidgetState extends State<GridFeatureCardWidget> with Sing
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: widget.data.gradientColors),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: widget.data.gradientColors,
+                    ),
                     borderRadius: BorderRadius.circular(16),
-                    boxShadow: [BoxShadow(color: widget.data.gradientColors[0].withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 4))],
+                    boxShadow: [
+                      BoxShadow(
+                        color: widget.data.gradientColors[0].withValues(
+                          alpha: 0.25,
+                        ),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
                   ),
                   child: Icon(widget.data.icon, color: Colors.white, size: 26),
                 ),
