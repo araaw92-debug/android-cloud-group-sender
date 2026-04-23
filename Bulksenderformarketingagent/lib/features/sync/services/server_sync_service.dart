@@ -5,9 +5,21 @@ import 'package:autoreply/data/models/contact_group_model.dart';
 import 'package:autoreply/features/autoreply/keyword_reply/models/keyword_reply_model.dart';
 import 'package:autoreply/features/autoreply/menu_reply/models/menu_reply_model.dart';
 import 'package:autoreply/features/autoreply/welcome_message/models/welcome_message_model.dart';
+import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
 
 class ServerSyncService {
   final LinkedWhatsappStorage _linkedWhatsappStorage = LinkedWhatsappStorage();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
+
+  Map<String, dynamic> _autoReplyAccessPayload() {
+    final isPremiumUser =
+        _subscriptionService.currentUserNotifier.value?.isPremium ?? false;
+    return {
+      'is_premium_user': isPremiumUser,
+      'free_auto_reply_limit': AppUserSubscription.freeAutoReplyLimit,
+    };
+  }
 
   Future<int?> syncContactGroup(ContactGroupModel group) async {
     final accessToken = await ApiClient.requireWaziperAccessToken();
@@ -178,6 +190,38 @@ class ServerSyncService {
     return response;
   }
 
+  Future<Map<String, dynamic>> launchCampaign({
+    required String instanceId,
+    required String campaignName,
+    required String targetName,
+    required int delaySeconds,
+    required String messageMode,
+    required String messageLabel,
+    required List<Map<String, dynamic>> recipients,
+    required Map<String, dynamic> payload,
+    String userEmail = '',
+  }) async {
+    final accessToken = await ApiClient.requireWaziperAccessToken();
+    final response = await ApiClient.post('api/campaigns/launch', {
+      'access_token': accessToken,
+      'instance_id': instanceId,
+      'campaign_name': campaignName,
+      'target_name': targetName,
+      'delay_seconds': delaySeconds,
+      'message_mode': messageMode,
+      'message_label': messageLabel,
+      'user_email': userEmail,
+      'recipients': recipients,
+      'payload': payload,
+    });
+
+    if (response['status'] != 'success') {
+      throw Exception(response['message'] ?? 'Failed to launch campaign');
+    }
+
+    return response;
+  }
+
   Future<String?> syncWelcomeMessage(WelcomeMessageFlow flow) async {
     final instanceId = await getActiveInstanceId();
     final accessToken = await ApiClient.requireWaziperAccessToken();
@@ -201,6 +245,7 @@ class ServerSyncService {
             },
           )
           .toList(),
+      ..._autoReplyAccessPayload(),
     });
 
     if (response['status'] != 'success') {
@@ -231,6 +276,7 @@ class ServerSyncService {
             },
           )
           .toList(),
+      ..._autoReplyAccessPayload(),
     });
 
     if (response['status'] != 'success') {
@@ -290,6 +336,7 @@ class ServerSyncService {
             },
           )
           .toList(),
+      ..._autoReplyAccessPayload(),
     });
 
     if (response['status'] != 'success') {

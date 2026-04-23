@@ -73,7 +73,7 @@ class _CampaignWizardScreenState extends State<CampaignWizardScreen> {
                 SizedBox(height: 16),
                 Text('Launching Campaign...', style: TextStyle(fontWeight: FontWeight.bold)),
                 SizedBox(height: 8),
-                Text('Syncing with Server', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                Text('Sending in Progress', style: TextStyle(fontSize: 12, color: Colors.grey)),
               ],
             ),
           ),
@@ -120,9 +120,11 @@ class _CampaignWizardScreenState extends State<CampaignWizardScreen> {
 
       Navigator.pop(context);
       final failed = result.total - result.sent;
-      final message = failed == 0
-          ? 'Campaign sent to ${result.sent}/${result.total} contacts'
-          : 'Campaign sent to ${result.sent}/${result.total}. Failed: $failed';
+      final message = result.queued
+          ? 'Campaign send in progress for ${result.total} contacts'
+          : failed == 0
+              ? 'Campaign sent to ${result.sent}/${result.total} contacts'
+              : 'Campaign sent to ${result.sent}/${result.total}. Failed: $failed';
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -131,7 +133,16 @@ class _CampaignWizardScreenState extends State<CampaignWizardScreen> {
         ),
       );
 
-      if (failed == 0) {
+      if (result.queued) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Message sending continues in the background.',
+            ),
+            backgroundColor: Colors.blueGrey,
+          ),
+        );
+      } else if (failed == 0) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Using instance ${result.instanceId}'),
@@ -524,6 +535,35 @@ class _Step2MessageState extends State<_Step2Message> {
                 ),
               ],
             ),
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF6F9FD),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.blueGrey.withValues(alpha: 0.12)),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Template types',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  SizedBox(height: 6),
+                  Text(
+                    'Button message: user ko 1 tap me 2-3 quick action buttons dikhte hain.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF5F6678)),
+                  ),
+                  SizedBox(height: 4),
+                  Text(
+                    'List message: user ko menu style me multiple options rows ke form me dikhte hain.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF5F6678)),
+                  ),
+                ],
+              ),
+            ),
             if (templates.isEmpty)
               Container(
                 padding: const EdgeInsets.all(16),
@@ -552,9 +592,21 @@ class _Step2MessageState extends State<_Step2Message> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(t.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 4),
                               Text(
-                                t.caption,
-                                maxLines: 1,
+                                _templateTypeTitle(t.templateType),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: t.templateType == TemplateLibraryType.list
+                                      ? Colors.green.shade700
+                                      : AppColors.primaryBlue,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _templateTypeDescription(t),
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                               ),
@@ -570,7 +622,7 @@ class _Step2MessageState extends State<_Step2Message> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            t.templateType == TemplateLibraryType.list ? 'List' : 'Button',
+                            t.templateType == TemplateLibraryType.list ? 'List Menu' : 'Button Msg',
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
@@ -850,6 +902,32 @@ String _campaignSummaryType(CampaignDraftModel draft) {
     case CampaignMessageMode.media:
       return 'Media: ${_mediaTypeLabel(draft.mediaType)}';
   }
+}
+
+String _templateTypeTitle(TemplateLibraryType type) {
+  switch (type) {
+    case TemplateLibraryType.button:
+      return 'Button message';
+    case TemplateLibraryType.list:
+      return 'List message';
+  }
+}
+
+String _templateTypeDescription(ButtonTemplateModel template) {
+  if (template.templateType == TemplateLibraryType.list) {
+    final totalRows = template.sections.fold<int>(
+      0,
+      (sum, section) => sum + section.rows.length,
+    );
+    return totalRows > 0
+        ? 'Menu style template with $totalRows selectable options.'
+        : 'Menu style template with multiple selectable options.';
+  }
+
+  final buttonCount = template.buttons.length;
+  return buttonCount > 0
+      ? 'Quick reply style template with $buttonCount tap buttons.'
+      : 'Quick reply style template with tap buttons.';
 }
 
 Widget _Label(String text) => Padding(

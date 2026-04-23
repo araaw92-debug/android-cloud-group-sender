@@ -21,7 +21,11 @@ class SubscriptionService {
 
   static final SubscriptionService instance = SubscriptionService._internal();
   static const String usersCollection = 'users';
-  static const String subscriptionCustomersCollection = 'subscription_customers';
+  static const String subscriptionCustomersCollection =
+      'subscription_customers';
+  static const Duration _trialDuration = Duration(days: 1);
+  static const String _trialOverMessage =
+      'Your trial is over. Please upgrade to continue.';
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -84,10 +88,15 @@ class SubscriptionService {
     final doc = _userDoc(uid);
     final snapshot = await doc.get();
     final existing = snapshot.data();
+    final emailTrialData = await _fetchTrialStateByEmail(
+      email,
+      excludeUid: uid,
+    );
 
     final resolvedPlanValue =
         panelData?['plan']?.toString() ?? existing?['plan']?.toString();
-    final resolvedStatusValue = panelData?['subscriptionStatus']?.toString() ??
+    final resolvedStatusValue =
+        panelData?['subscriptionStatus']?.toString() ??
         existing?['subscriptionStatus']?.toString();
     final plan = subscriptionPlanFromString(resolvedPlanValue);
     final status = subscriptionStatusFromString(resolvedStatusValue);
@@ -99,18 +108,29 @@ class SubscriptionService {
       name: name,
       photoUrl: photoUrl,
       plan: plan,
-      status: plan == SubscriptionPlan.free &&
-              status == SubscriptionStatus.inactive
+      status:
+          plan == SubscriptionPlan.free && status == SubscriptionStatus.inactive
           ? SubscriptionStatus.active
           : status,
-      totalMessagesSent:
-          (existing?['totalMessagesSent'] as num?)?.toInt() ?? 0,
+      totalMessagesSent: (existing?['totalMessagesSent'] as num?)?.toInt() ?? 0,
       freeMessagesUsed: (existing?['freeMessagesUsed'] as num?)?.toInt() ?? 0,
       subscriptionExpiresAt:
           panelData?['expiresAt']?.toString() ??
           existing?['subscriptionExpiresAt']?.toString() ??
           '',
       premiumActivatedAt: premiumActivatedAt,
+      trialStartedAt:
+          _resolveDate(existing?['trialStartedAt']) ??
+          _resolveDate(emailTrialData?['trialStartedAt']),
+      trialEndsAt:
+          _resolveDate(existing?['trialEndsAt']) ??
+          _resolveDate(emailTrialData?['trialEndsAt']),
+      trialOver:
+          existing?['trialOver'] == true || emailTrialData?['trialOver'] == true,
+      trialStatusMessage:
+          (existing?['trialStatusMessage']?.toString() ?? '').isNotEmpty
+          ? existing!['trialStatusMessage'].toString()
+          : emailTrialData?['trialStatusMessage']?.toString() ?? '',
       currentSessionId: existing?['currentSessionId']?.toString() ?? '',
       sessionCount: (existing?['sessionCount'] as num?)?.toInt() ?? 0,
       waziperAccessToken: existing?['waziperAccessToken']?.toString() ?? '',
@@ -122,8 +142,9 @@ class SubscriptionService {
       updatedAt: null,
     );
 
-    await doc.set(model.toFirestore(), SetOptions(merge: true));
-    currentUserNotifier.value = model;
+    final trialApplied = _applyTrialPolicy(model);
+    await doc.set(trialApplied.toFirestore(), SetOptions(merge: true));
+    currentUserNotifier.value = trialApplied;
   }
 
   Future<AppUserSubscription?> syncPlanFromPanel() async {
@@ -168,18 +189,19 @@ class SubscriptionService {
   Future<void> updatePlan({
     required SubscriptionPlan plan,
     required SubscriptionStatus status,
+    String? expiresAt,
   }) async {
     final user = _requireUser();
     await _userDoc(user.uid).set({
       'plan': plan.firestoreValue,
       'subscriptionStatus': status.firestoreValue,
+      if (expiresAt != null) 'subscriptionExpiresAt': expiresAt,
+      'premiumActivatedAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
-  Future<void> updateWhatsappSession({
-    required String sessionId,
-  }) async {
+  Future<void> updateWhatsappSession({required String sessionId}) async {
     final user = _requireUser();
     final data = currentUser;
     final shouldCountNewSession =
@@ -205,6 +227,9 @@ class SubscriptionService {
 
   Future<void> ensureDirectMessageAccess(int requestedCount) async {
     final data = await _ensureLoadedUser();
+    if (_isTrialExpired(data)) {
+      throw const SubscriptionAccessException(_trialOverMessage);
+    }
     if (data.isPremium) {
       return;
     }
@@ -226,6 +251,9 @@ class SubscriptionService {
     String message = 'This is a premium feature.',
   }) async {
     final data = await _ensureLoadedUser();
+    if (_isTrialExpired(data)) {
+      throw const SubscriptionAccessException(_trialOverMessage);
+    }
     if (!data.isPremium) {
       throw SubscriptionAccessException(message);
     }
@@ -238,6 +266,12 @@ class SubscriptionService {
 
     final user = _requireUser();
     final data = await _ensureLoadedUser();
+    if (_isTrialExpired(data)) {
+      throw const SubscriptionAccessException(_trialOverMessage);
+    }
+    final nextFreeMessagesUsed = data.isPremium
+        ? data.freeMessagesUsed
+        : data.freeMessagesUsed + successfulCount;
     final update = <String, dynamic>{
       'totalMessagesSent': FieldValue.increment(successfulCount),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -245,9 +279,17 @@ class SubscriptionService {
 
     if (!data.isPremium) {
       update['freeMessagesUsed'] = FieldValue.increment(successfulCount);
+      final remaining =
+          AppUserSubscription.freeMessageLimit - nextFreeMessagesUsed;
+      update['freeMessagesLeft'] = remaining > 0 ? remaining : 0;
     }
 
     await _userDoc(user.uid).set(update, SetOptions(merge: true));
+    currentUserNotifier.value = data.copyWith(
+      totalMessagesSent: data.totalMessagesSent + successfulCount,
+      freeMessagesUsed: nextFreeMessagesUsed,
+      updatedAt: DateTime.now(),
+    );
   }
 
   Future<AppUserSubscription> _ensureLoadedUser() async {
@@ -269,7 +311,19 @@ class SubscriptionService {
       return currentUserNotifier.value!;
     }
 
-    final model = AppUserSubscription.fromFirestore(data);
+    final model = _applyTrialPolicy(AppUserSubscription.fromFirestore(data));
+    final trialPayload = <String, dynamic>{
+      'trialOver': model.trialOver,
+      'trialStatusMessage': model.trialStatusMessage,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (model.trialStartedAt != null) {
+      trialPayload['trialStartedAt'] = Timestamp.fromDate(model.trialStartedAt!);
+    }
+    if (model.trialEndsAt != null) {
+      trialPayload['trialEndsAt'] = Timestamp.fromDate(model.trialEndsAt!);
+    }
+    await _userDoc(user.uid).set(trialPayload, SetOptions(merge: true));
     currentUserNotifier.value = model;
     _listenToUser(user.uid);
     return model;
@@ -291,26 +345,29 @@ class SubscriptionService {
     required String name,
   }) async {
     if (email.trim().isEmpty) {
-      throw const SubscriptionAccessException('Email is required to prepare your WhatsApp workspace.');
-    }
-
-    final response = await ApiClient.postToAdmin(
-      'admin_api/provision_waziper_user',
-      {
-        'api_key': ApiClient.adminApiKey,
-        'uid': uid,
-        'email': email.trim().toLowerCase(),
-        'name': name.trim(),
-      },
-    );
-
-    if (response['status'] != 'success') {
-      throw SubscriptionAccessException(
-        response['message']?.toString() ?? 'Failed to prepare your WhatsApp workspace.',
+      throw const SubscriptionAccessException(
+        'Email is required to prepare your WhatsApp workspace.',
       );
     }
 
-    final data = Map<String, dynamic>.from((response['data'] as Map?) ?? const {});
+    final response =
+        await ApiClient.postToAdmin('admin_api/provision_waziper_user', {
+          'api_key': ApiClient.adminApiKey,
+          'uid': uid,
+          'email': email.trim().toLowerCase(),
+          'name': name.trim(),
+        });
+
+    if (response['status'] != 'success') {
+      throw SubscriptionAccessException(
+        response['message']?.toString() ??
+            'Failed to prepare your WhatsApp workspace.',
+      );
+    }
+
+    final data = Map<String, dynamic>.from(
+      (response['data'] as Map?) ?? const {},
+    );
     await _userDoc(uid).set({
       'waziperAccessToken': data['access_token']?.toString() ?? '',
       'waziperTeamId': data['team_id']?.toString() ?? '',
@@ -323,7 +380,9 @@ class SubscriptionService {
     final refreshed = await _userDoc(uid).get();
     final refreshedData = refreshed.data();
     if (refreshedData != null) {
-      currentUserNotifier.value = AppUserSubscription.fromFirestore(refreshedData);
+      currentUserNotifier.value = AppUserSubscription.fromFirestore(
+        refreshedData,
+      );
     }
 
     return data;
@@ -354,12 +413,94 @@ class SubscriptionService {
     return query.docs.first.data();
   }
 
+  Future<Map<String, dynamic>?> _fetchTrialStateByEmail(
+    String email, {
+    String? excludeUid,
+  }) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.isEmpty) {
+      return null;
+    }
+
+    final query = await _firestore
+        .collection(usersCollection)
+        .where('email', isEqualTo: normalizedEmail)
+        .get();
+
+    if (query.docs.isEmpty) {
+      return null;
+    }
+
+    Map<String, dynamic>? best;
+    DateTime? bestStart;
+
+    for (final doc in query.docs) {
+      if (excludeUid != null && doc.id == excludeUid) {
+        continue;
+      }
+      final data = doc.data();
+      final start = _resolveDate(data['trialStartedAt']);
+      if (best == null) {
+        best = data;
+        bestStart = start;
+        continue;
+      }
+
+      final bestIsOver = best['trialOver'] == true;
+      final currentIsOver = data['trialOver'] == true;
+      if (currentIsOver && !bestIsOver) {
+        best = data;
+        bestStart = start;
+        continue;
+      }
+
+      if (start != null && (bestStart == null || start.isBefore(bestStart))) {
+        best = data;
+        bestStart = start;
+      }
+    }
+
+    return best;
+  }
+
   User _requireUser() {
     final user = _auth.currentUser;
     if (user == null) {
       throw const SubscriptionAccessException('Please sign in first.');
     }
     return user;
+  }
+
+  AppUserSubscription _applyTrialPolicy(AppUserSubscription data) {
+    if (data.isPremium) {
+      return data.copyWith(
+        trialOver: false,
+        trialStatusMessage: '',
+      );
+    }
+
+    final now = DateTime.now();
+    final start = data.trialStartedAt ?? now;
+    final end = data.trialEndsAt ?? start.add(_trialDuration);
+    final isOver = now.isAfter(end);
+
+    return data.copyWith(
+      trialStartedAt: start,
+      trialEndsAt: end,
+      trialOver: isOver,
+      trialStatusMessage: isOver ? _trialOverMessage : '',
+    );
+  }
+
+  bool _isTrialExpired(AppUserSubscription data) {
+    if (data.isPremium) {
+      return false;
+    }
+    if (data.trialOver) {
+      return true;
+    }
+    final trialEnd = data.trialEndsAt;
+    return trialEnd != null && DateTime.now().isAfter(trialEnd);
   }
 
   void _listenToUser(String uid) {

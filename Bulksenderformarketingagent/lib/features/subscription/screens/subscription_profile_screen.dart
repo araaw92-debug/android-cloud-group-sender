@@ -1,4 +1,6 @@
 import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/models/subscription_plan.dart';
+import 'package:autoreply/features/subscription/screens/upgrade_plan_screen.dart';
 import 'package:autoreply/features/subscription/services/subscription_service.dart';
 import 'package:flutter/material.dart';
 
@@ -52,6 +54,22 @@ class _SubscriptionProfileScreenState extends State<SubscriptionProfileScreen> {
       builder: (context, subscription, _) {
         final isPremium = subscription?.isPremium ?? false;
         final planLabel = subscription?.planLabel ?? 'Free';
+        final trialOver = subscription?.trialOver ?? false;
+        final trialEndsAt = subscription?.trialEndsAt;
+        final trialStartedAt = subscription?.trialStartedAt;
+
+        String trialStatus;
+        if (isPremium) {
+          trialStatus = 'Not applicable (Premium)';
+        } else if (trialOver) {
+          trialStatus = 'Over';
+        } else if (trialEndsAt != null && trialEndsAt.isAfter(DateTime.now())) {
+          final remaining = trialEndsAt.difference(DateTime.now());
+          trialStatus =
+              'Active (${remaining.inHours}h ${remaining.inMinutes % 60}m left)';
+        } else {
+          trialStatus = 'Active';
+        }
 
         return Scaffold(
           backgroundColor: const Color(0xFFF5F7FA),
@@ -160,14 +178,57 @@ class _SubscriptionProfileScreenState extends State<SubscriptionProfileScreen> {
                 ],
               ),
               const SizedBox(height: 16),
-              ElevatedButton.icon(
+              _infoCard(
+                title: 'Trial',
+                rows: [
+                  _InfoRow('Trial Status', trialStatus),
+                  _InfoRow('Trial Started', _formatDateTime(trialStartedAt)),
+                  _InfoRow('Trial Ends', _formatDateTime(trialEndsAt)),
+                  _InfoRow(
+                    'Message',
+                    (subscription?.trialStatusMessage ?? '').isNotEmpty
+                        ? (subscription?.trialStatusMessage ?? '')
+                        : (trialOver
+                              ? 'Your trial is over. Please upgrade to continue.'
+                              : '1-day trial is active.'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (subscription?.plan != SubscriptionPlan.lifetime)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const UpgradePlanScreen(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.star_rounded),
+                    label: const Text('Upgrade to Premium'),
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(56),
+                      backgroundColor: const Color(0xFF6366F1),
+                      foregroundColor: Colors.white,
+                      elevation: 4,
+                      shadowColor: const Color(0xFF6366F1).withOpacity(0.4),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                  ),
+                ),
+              OutlinedButton.icon(
                 onPressed: _refreshing ? null : _refreshPlan,
                 icon: const Icon(Icons.sync_rounded),
-                label: Text(_refreshing ? 'Syncing...' : 'Sync Plan Now'),
-                style: ElevatedButton.styleFrom(
+                label: Text(_refreshing ? 'Syncing...' : 'Sync Plan Status'),
+                style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
-                  backgroundColor: const Color(0xFF134074),
-                  foregroundColor: Colors.white,
+                  side: BorderSide(color: Colors.grey.shade300),
+                  foregroundColor: Colors.grey.shade700,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -231,6 +292,19 @@ class _SubscriptionProfileScreenState extends State<SubscriptionProfileScreen> {
         ],
       ),
     );
+  }
+
+  String _formatDateTime(DateTime? value) {
+    if (value == null) {
+      return '-';
+    }
+    final local = value.toLocal();
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    final year = local.year.toString();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day/$month/$year $hour:$minute';
   }
 }
 

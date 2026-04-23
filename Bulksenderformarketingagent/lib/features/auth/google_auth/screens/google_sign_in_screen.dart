@@ -329,10 +329,21 @@ class _GoogleSignInScreenState extends State<GoogleSignInScreen>
                   color: Colors.white.withValues(alpha: 0.1),
                 ),
               ),
-              const Icon(
-                Icons.rocket_launch_rounded,
-                color: Colors.white,
-                size: 44,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.asset(
+                  'android/app/src/main/res/drawable/sender.png',
+                  width: 56,
+                  height: 56,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return const Icon(
+                      Icons.send_rounded,
+                      color: Colors.white,
+                      size: 38,
+                    );
+                  },
+                ),
               ),
             ],
           ),
@@ -354,7 +365,7 @@ class _GoogleSignInScreenState extends State<GoogleSignInScreen>
                 colors: [Color(0xFF667EEA), Color(0xFF4FACFE)],
               ).createShader(bounds),
               child: const Text(
-                'LeadsFlow',
+                'ChatsFlow',
                 style: TextStyle(
                   fontSize: 34,
                   fontWeight: FontWeight.w800,

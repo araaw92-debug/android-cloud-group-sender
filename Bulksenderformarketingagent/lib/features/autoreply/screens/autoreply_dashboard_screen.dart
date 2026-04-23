@@ -1,5 +1,3 @@
-import 'package:autoreply/features/subscription/services/subscription_service.dart';
-import 'package:autoreply/features/subscription/widgets/premium_feature_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:autoreply/features/autoreply/keyword_reply/screens/keyword_reply_library_screen.dart';
 import 'package:autoreply/features/autoreply/template/screens/autoreply_template_library_screen.dart';
@@ -7,11 +5,6 @@ import 'package:autoreply/features/autoreply/welcome_message/screens/welcome_mes
 
 class AutoReplyDashboardScreen extends StatelessWidget {
   const AutoReplyDashboardScreen({super.key});
-
-  bool _isPremiumUser() {
-    return SubscriptionService.instance.currentUserNotifier.value?.isPremium ??
-        false;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -93,11 +86,6 @@ class AutoReplyDashboardScreen extends StatelessWidget {
                 return _AutoReplyCard(
                   data: card,
                   onTap: () {
-                    if (!_isPremiumUser()) {
-                      PremiumFeatureDialog.show(context);
-                      return;
-                    }
-
                     if (index == 0) {
                       Navigator.push(
                         context,
@@ -152,11 +140,6 @@ class AutoReplyDashboardScreen extends StatelessWidget {
   Widget _buildAiAgentCard(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        if (!_isPremiumUser()) {
-          PremiumFeatureDialog.show(context);
-          return;
-        }
-
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('AI Agent configuration opening...'),

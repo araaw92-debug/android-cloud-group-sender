@@ -1,5 +1,7 @@
 import 'package:autoreply/core/theme/app_colors.dart';
 import 'package:autoreply/data/models/button_template_model.dart';
+import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
 import 'package:autoreply/features/autoreply/template/screens/create_autoreply_list_template_screen.dart';
 import 'package:autoreply/features/autoreply/template/screens/create_autoreply_template_screen.dart';
 import 'package:autoreply/features/autoreply/template/storage/autoreply_template_storage.dart';
@@ -16,6 +18,10 @@ class AutoReplyTemplateLibraryScreen extends StatefulWidget {
 class _AutoReplyTemplateLibraryScreenState
     extends State<AutoReplyTemplateLibraryScreen> {
   final AutoReplyTemplateStorage _storage = AutoReplyTemplateStorage();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
+
+  bool get _isPremiumUser =>
+      _subscriptionService.currentUserNotifier.value?.isPremium ?? false;
 
   @override
   void initState() {
@@ -26,6 +32,31 @@ class _AutoReplyTemplateLibraryScreenState
   }
 
   void _refresh() => setState(() {});
+
+  Future<void> _openCreateTemplate({required bool isListTemplate}) async {
+    if (!_isPremiumUser &&
+        _storage.templates.length >= AppUserSubscription.freeAutoReplyLimit) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Free users can create up to 5 auto-reply templates. Upgrade for unlimited.',
+          ),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => isListTemplate
+            ? const CreateAutoReplyListTemplateScreen()
+            : const CreateAutoReplyTemplateScreen(),
+      ),
+    );
+    _refresh();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -86,40 +117,29 @@ class _AutoReplyTemplateLibraryScreenState
         children: [
           FloatingActionButton.extended(
             heroTag: 'autoreply_list_template_fab',
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) =>
-                      const CreateAutoReplyListTemplateScreen(),
-                ),
-              );
-              _refresh();
-            },
+            onPressed: () => _openCreateTemplate(isListTemplate: true),
             backgroundColor: Colors.green,
             icon: const Icon(Icons.list_alt_rounded, color: Colors.white),
             label: const Text(
               'List',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
           const SizedBox(height: 12),
           FloatingActionButton.extended(
             heroTag: 'autoreply_button_template_fab',
-            onPressed: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const CreateAutoReplyTemplateScreen(),
-                ),
-              );
-              _refresh();
-            },
+            onPressed: () => _openCreateTemplate(isListTemplate: false),
             backgroundColor: AppColors.primaryBlue,
             icon: const Icon(Icons.smart_button_outlined, color: Colors.white),
             label: const Text(
               'Button',
-              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],
@@ -140,8 +160,10 @@ class _AutoReplyTemplateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isList = template.templateType == TemplateLibraryType.list;
-    final listRows =
-        template.sections.fold<int>(0, (sum, section) => sum + section.rows.length);
+    final listRows = template.sections.fold<int>(
+      0,
+      (sum, section) => sum + section.rows.length,
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -176,7 +198,11 @@ class _AutoReplyTemplateCard extends StatelessWidget {
             ),
             child: template.imageUrl == null || template.imageUrl!.isEmpty
                 ? const Center(
-                    child: Icon(Icons.image_outlined, color: Colors.grey, size: 28),
+                    child: Icon(
+                      Icons.image_outlined,
+                      color: Colors.grey,
+                      size: 28,
+                    ),
                   )
                 : null,
           ),
@@ -199,7 +225,10 @@ class _AutoReplyTemplateCard extends StatelessWidget {
                   Flexible(
                     child: Text(
                       template.caption,
-                      style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 11,
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -219,9 +248,13 @@ class _AutoReplyTemplateCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          isList ? '$listRows Rows' : '${template.buttons.length} Btn',
+                          isList
+                              ? '$listRows Rows'
+                              : '${template.buttons.length} Btn',
                           style: TextStyle(
-                            color: isList ? Colors.green : AppColors.primaryBlue,
+                            color: isList
+                                ? Colors.green
+                                : AppColors.primaryBlue,
                             fontSize: 9,
                             fontWeight: FontWeight.bold,
                           ),

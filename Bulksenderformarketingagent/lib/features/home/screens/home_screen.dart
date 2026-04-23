@@ -13,9 +13,9 @@ import 'package:autoreply/features/campaign_status/screens/campaign_status_scree
 import 'package:autoreply/features/auth/google_auth/services/google_auth_service.dart';
 import 'package:autoreply/features/auth/google_auth/screens/google_sign_in_screen.dart';
 import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/screens/upgrade_plan_screen.dart';
 import 'package:autoreply/features/subscription/screens/subscription_profile_screen.dart';
 import 'package:autoreply/features/subscription/services/subscription_service.dart';
-import 'package:autoreply/features/subscription/widgets/premium_feature_dialog.dart';
 import 'package:autoreply/features/info/screens/app_info_screens.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -44,6 +44,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _hidePremiumHeroBanner = false;
   ActiveWhatsappInstance? _activeInstance;
   Map<String, String> _userInfo = {};
+  int _currentTabIndex = 0;
 
   @override
   void initState() {
@@ -257,17 +258,290 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 _buildAppBar(),
                 const SizedBox(height: 6),
                 Expanded(
-                  child: ValueListenableBuilder<AppUserSubscription?>(
-                    valueListenable: _subscriptionService.currentUserNotifier,
-                    builder: (context, subscription, _) {
-                      return _buildDashboardContent(subscription);
-                    },
-                  ),
+                  child: _currentTabIndex == 0
+                      ? ValueListenableBuilder<AppUserSubscription?>(
+                          valueListenable:
+                              _subscriptionService.currentUserNotifier,
+                          builder: (context, subscription, _) {
+                            return _buildDashboardContent(subscription);
+                          },
+                        )
+                      : _currentTabIndex == 1
+                      ? _buildCrmTab()
+                      : _buildPremiumTab(),
                 ),
               ],
             ),
           ),
         ],
+      ),
+      bottomNavigationBar: _buildBottomNavBar(),
+    );
+  }
+
+  Widget _buildBottomNavBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 20,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              _buildNavItem(
+                index: 0,
+                icon: Icons.home_rounded,
+                activeIcon: Icons.home_rounded,
+                label: 'Home',
+              ),
+              _buildNavItem(
+                index: 1,
+                icon: Icons.people_outline_rounded,
+                activeIcon: Icons.people_alt_rounded,
+                label: 'CRM',
+              ),
+              _buildNavItem(
+                index: 2,
+                icon: Icons.workspace_premium_outlined,
+                activeIcon: Icons.workspace_premium_rounded,
+                label: 'Premium',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNavItem({
+    required int index,
+    required IconData icon,
+    required IconData activeIcon,
+    required String label,
+  }) {
+    final isActive = _currentTabIndex == index;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          if (_currentTabIndex != index) {
+            setState(() => _currentTabIndex = index);
+          }
+        },
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: isActive
+                ? const Color(0xFF667EEA).withValues(alpha: 0.1)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Icon(
+                  isActive ? activeIcon : icon,
+                  key: ValueKey(isActive),
+                  size: 22,
+                  color: isActive
+                      ? const Color(0xFF667EEA)
+                      : const Color(0xFF94A3B8),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                  color: isActive
+                      ? const Color(0xFF667EEA)
+                      : const Color(0xFF94A3B8),
+                  letterSpacing: 0.2,
+                ),
+              ),
+              const SizedBox(height: 3),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: isActive ? 20 : 0,
+                height: 3,
+                decoration: BoxDecoration(
+                  gradient: isActive
+                      ? const LinearGradient(
+                          colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
+                        )
+                      : null,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCrmTab() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFFE8EEF5),
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(28),
+          topRight: Radius.circular(28),
+        ),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                ),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.3),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.people_alt_rounded,
+                color: Colors.white,
+                size: 34,
+              ),
+            ),
+            const SizedBox(height: 18),
+            const Text(
+              'CRM',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF1A1D26),
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Customer relationship management\ncoming soon',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: Colors.grey.shade500,
+                fontWeight: FontWeight.w400,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPremiumTab() {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFFE8EEF5),
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(28),
+          topRight: Radius.circular(28),
+        ),
+      ),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 78,
+                height: 78,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF7C3AED), Color(0xFFEC4899)],
+                  ),
+                  borderRadius: BorderRadius.circular(22),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF7C3AED).withValues(alpha: 0.28),
+                      blurRadius: 18,
+                      offset: const Offset(0, 7),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.workspace_premium_rounded,
+                  color: Colors.white,
+                  size: 36,
+                ),
+              ),
+              const SizedBox(height: 18),
+              const Text(
+                'Premium Plans',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1A1D26),
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Unlock full sending power and advanced automation by upgrading your plan.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: Colors.grey.shade600,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => const UpgradePlanScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.bolt_rounded),
+                  label: const Text('Purchase Plan'),
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    backgroundColor: const Color(0xFF7C3AED),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -301,13 +575,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 child: _MarqueeWidget(
                   controller: _marqueeController,
                   text:
-                      '🚀 ChatsFlow Marketing  •  Bulk Messaging  •  Smart Campaigns  •  WhatsApp Automation  •  ',
+                      '🚀 ChatsFlow  •  Bulk Messaging  •  Smart Campaigns  •  WhatsApp Automation  •  ',
                 ),
               ),
             ),
           ),
           const SizedBox(width: 8),
-          // Notification bell
+          // Premium quick access
           Container(
             width: 38,
             height: 38,
@@ -321,12 +595,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
             child: IconButton(
               icon: const Icon(
-                Icons.notifications_outlined,
+                Icons.workspace_premium_rounded,
                 color: Colors.white,
                 size: 20,
               ),
               padding: EdgeInsets.zero,
-              onPressed: () {},
+              onPressed: () {
+                if (_currentTabIndex != 3) {
+                  setState(() => _currentTabIndex = 3);
+                }
+              },
             ),
           ),
           const SizedBox(width: 6),
@@ -448,11 +726,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildDashboardContent(AppUserSubscription? subscription) {
+    final linkedNumber = WhatsappApiService.formatLinkedNumber(
+      _activeInstance?.linkedNumber,
+    );
     final linkedSubtitle = _isLoadingLinkedAccount
         ? 'Checking linked WhatsApp...'
         : _activeInstance != null
-        ? (_activeInstance!.linkedNumber?.isNotEmpty ?? false)
-              ? 'Linked: ${_activeInstance!.linkedNumber}'
+        ? (linkedNumber?.isNotEmpty ?? false)
+              ? 'Linked: $linkedNumber'
               : 'Linked successfully'
         : 'Link your WhatsApp account';
     final linkedTitle = _activeInstance != null
@@ -523,14 +804,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         iconBgColor: const Color(0xFFFA709A),
         delay: 500,
       ),
-      CardData(
-        title: 'Settings',
-        subtitle: 'App config',
-        icon: Icons.settings_rounded,
-        gradientColors: [const Color(0xFFA18CD1), const Color(0xFFFBC2EB)],
-        iconBgColor: const Color(0xFFA18CD1),
-        delay: 600,
-      ),
     ];
 
     return Container(
@@ -580,11 +853,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       await _loadLinkedWhatsapp();
 
                       if (connected == true && context.mounted) {
+                        final linkedNumber =
+                            WhatsappApiService.formatLinkedNumber(
+                              _activeInstance?.linkedNumber,
+                            );
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              _activeInstance?.linkedNumber != null
-                                  ? 'WhatsApp connected: ${_activeInstance!.linkedNumber}'
+                              linkedNumber != null
+                                  ? 'WhatsApp connected: $linkedNumber'
                                   : 'WhatsApp connected successfully',
                             ),
                             backgroundColor: const Color(0xFF25D366),
@@ -687,11 +964,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   void _openAutoReplyOrShowPremium() {
-    if (!(_subscriptionService.currentUserNotifier.value?.isPremium ?? false)) {
-      PremiumFeatureDialog.show(context);
-      return;
-    }
-
     Navigator.push(
       context,
       MaterialPageRoute(builder: (context) => const AutoReplyDashboardScreen()),
@@ -744,11 +1016,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ),
           );
           break;
-        case 2: // Settings
-          break;
-        case 3: // AutoReply
-          _openAutoReplyOrShowPremium();
-          break;
       }
     }
   }
@@ -759,6 +1026,29 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final messagesLeft =
         subscription?.freeMessagesLeft ?? AppUserSubscription.freeMessageLimit;
     final sessionCount = subscription?.sessionCount ?? 0;
+    final trialOver = subscription?.trialOver ?? false;
+    final trialEndsAt = subscription?.trialEndsAt;
+    final trialStartedAt = subscription?.trialStartedAt;
+
+    String trialText = '';
+    if (!isPremium) {
+      if (trialOver) {
+        trialText = (subscription?.trialStatusMessage ?? '').isNotEmpty
+            ? (subscription?.trialStatusMessage ?? '')
+            : 'Your trial is over. Please upgrade to continue.';
+      } else if (trialEndsAt != null) {
+        final remaining = trialEndsAt.difference(DateTime.now());
+        if (remaining.isNegative) {
+          trialText = 'Your trial is over. Please upgrade to continue.';
+        } else {
+          final hours = remaining.inHours;
+          final minutes = remaining.inMinutes % 60;
+          trialText = '1-day trial active: ${hours}h ${minutes}m left';
+        }
+      } else {
+        trialText = '1-day trial active';
+      }
+    }
 
     return Container(
       width: double.infinity,
@@ -813,9 +1103,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   if (!context.mounted) {
                     return;
                   }
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Plan synced from panel')),
-                  );
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('Syncing...')));
                 },
                 icon: const Icon(Icons.refresh_rounded, color: Colors.white),
                 tooltip: 'Sync plan',
@@ -826,12 +1116,63 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           Text(
             isPremium
                 ? 'Premium user visible in app. Group messaging and autoreply unlocked.'
-                : 'Free user visible in app. 10 direct messages allowed, group send locked, autoreply premium only.',
+                : 'Free user visible in app. 10 direct messages allowed, group send locked, up to 5 auto-reply flows/templates.',
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.9),
               fontSize: 12,
             ),
           ),
+          if (!isPremium) ...[
+            const SizedBox(height: 8),
+            Text(
+              trialText,
+              style: TextStyle(
+                color: trialOver
+                    ? const Color(0xFFFFE082)
+                    : const Color(0xFFC8FFD4),
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (trialStartedAt != null || trialEndsAt != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Trial: ${_formatDateTime(trialStartedAt)} to ${_formatDateTime(trialEndsAt)}',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  fontSize: 11,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => const UpgradePlanScreen(),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.workspace_premium_rounded, size: 18),
+                label: const Text('Become Pro User'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF1D3557),
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  textStyle: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             'Email: ${subscription?.email ?? _userInfo['email'] ?? ''}',
@@ -858,6 +1199,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       return false;
     }
     return _hidePremiumHeroBanner;
+  }
+
+  String _formatDateTime(DateTime? value) {
+    if (value == null) {
+      return '-';
+    }
+    final local = value.toLocal();
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    final year = local.year.toString();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day/$month/$year $hour:$minute';
   }
 
   Widget _buildQuickStats() {
@@ -1095,10 +1449,7 @@ class AppDrawer extends StatelessWidget {
 
   void _openScreen(BuildContext context, Widget screen) {
     Navigator.pop(context);
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => screen),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (context) => screen));
   }
 
   @override
@@ -1252,7 +1603,7 @@ class AppDrawer extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'ChatsFlow Marketing v1.0.0',
+                          'ChatsFlow v1.0.0',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.4),
                             fontSize: 10,
@@ -1850,6 +2201,172 @@ class _CompactFeatureCardState extends State<_CompactFeatureCard>
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────
+// CRM FEATURE CARD (side-by-side layout)
+// ─────────────────────────────────────────────
+class _CrmFeatureCard extends StatefulWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final List<Color> gradientColors;
+  final VoidCallback onTap;
+
+  const _CrmFeatureCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.gradientColors,
+    required this.onTap,
+  });
+
+  @override
+  State<_CrmFeatureCard> createState() => _CrmFeatureCardState();
+}
+
+class _CrmFeatureCardState extends State<_CrmFeatureCard>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _scaleController;
+  bool _isPressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scaleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+      lowerBound: 0.0,
+      upperBound: 0.04,
+    );
+  }
+
+  @override
+  void dispose() {
+    _scaleController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _scaleController,
+      builder: (context, child) {
+        return Transform.scale(
+          scale: 1.0 - _scaleController.value,
+          child: child,
+        );
+      },
+      child: GestureDetector(
+        onTapDown: (_) {
+          _scaleController.forward();
+          setState(() => _isPressed = true);
+        },
+        onTapUp: (_) {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+          widget.onTap();
+        },
+        onTapCancel: () {
+          _scaleController.reverse();
+          setState(() => _isPressed = false);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: _isPressed
+                  ? widget.gradientColors[0].withValues(alpha: 0.3)
+                  : const Color(0xFF000000).withValues(alpha: 0.06),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: _isPressed
+                    ? widget.gradientColors[0].withValues(alpha: 0.2)
+                    : const Color(0xFF000000).withValues(alpha: 0.06),
+                blurRadius: _isPressed ? 16 : 10,
+                offset: const Offset(0, 4),
+                spreadRadius: _isPressed ? 1 : 0,
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Icon + Arrow row
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: widget.gradientColors,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: widget.gradientColors[0].withValues(
+                            alpha: 0.3,
+                          ),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Icon(widget.icon, color: Colors.white, size: 20),
+                  ),
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: widget.gradientColors[0].withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 11,
+                      color: widget.gradientColors[0],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              // Title
+              Text(
+                widget.title,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1A1D26),
+                  letterSpacing: 0.1,
+                ),
+              ),
+              const SizedBox(height: 3),
+              // Subtitle
+              Text(
+                widget.subtitle,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey.shade500,
+                  fontWeight: FontWeight.w400,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
         ),
       ),

@@ -1,17 +1,24 @@
 import 'package:autoreply/features/autoreply/keyword_reply/models/keyword_reply_model.dart';
 import 'package:autoreply/features/autoreply/keyword_reply/screens/keyword_reply_editor_screen.dart';
 import 'package:autoreply/features/autoreply/keyword_reply/storage/keyword_reply_storage.dart';
+import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
 import 'package:flutter/material.dart';
 
 class KeywordReplyLibraryScreen extends StatefulWidget {
   const KeywordReplyLibraryScreen({super.key});
 
   @override
-  State<KeywordReplyLibraryScreen> createState() => _KeywordReplyLibraryScreenState();
+  State<KeywordReplyLibraryScreen> createState() =>
+      _KeywordReplyLibraryScreenState();
 }
 
 class _KeywordReplyLibraryScreenState extends State<KeywordReplyLibraryScreen> {
   final KeywordReplyStorage _storage = KeywordReplyStorage();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
+
+  bool get _isPremiumUser =>
+      _subscriptionService.currentUserNotifier.value?.isPremium ?? false;
 
   @override
   void initState() {
@@ -22,6 +29,21 @@ class _KeywordReplyLibraryScreenState extends State<KeywordReplyLibraryScreen> {
   }
 
   Future<void> _openEditor([KeywordReplyFlow? flow]) async {
+    final isCreating = flow == null;
+    if (isCreating &&
+        !_isPremiumUser &&
+        _storage.flows.length >= AppUserSubscription.freeAutoReplyLimit) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Free users can create up to 5 auto-reply flows. Upgrade for unlimited.',
+          ),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -96,7 +118,10 @@ class _KeywordReplyLibraryScreenState extends State<KeywordReplyLibraryScreen> {
                         _storage.remove(flow.id);
                         setState(() {});
                       },
-                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: Colors.redAccent,
+                      ),
                     ),
                   ),
                 );

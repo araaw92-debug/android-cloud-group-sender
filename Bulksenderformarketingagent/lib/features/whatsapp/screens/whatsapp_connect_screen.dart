@@ -4,7 +4,24 @@ import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:math' as math;
+
+// ── Premium Blue Theme Colors ──
+class _AppColors {
+  static const Color primaryBlue = Color(0xFF1565C0);
+  static const Color deepBlue = Color(0xFF0D47A1);
+  static const Color accentBlue = Color(0xFF2196F3);
+  static const Color lightBlue = Color(0xFF42A5F5);
+  static const Color surfaceBlue = Color(0xFFE3F2FD);
+  static const Color paleBlue = Color(0xFFF5F9FF);
+  static const Color darkText = Color(0xFF1A2035);
+  static const Color bodyText = Color(0xFF4A5568);
+  static const Color mutedText = Color(0xFF94A3B8);
+  static const Color border = Color(0xFFE2E8F0);
+  static const Color cardBg = Colors.white;
+  static const Color success = Color(0xFF25D366);
+  static const Color warning = Color(0xFFFFA726);
+  static const Color danger = Color(0xFFEF5350);
+}
 
 class WhatsappConnectScreen extends StatefulWidget {
   const WhatsappConnectScreen({super.key});
@@ -26,6 +43,14 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
   Timer? _statusTimer;
   int _statusPollCount = 0;
 
+  String _displayLinkedNumber() {
+    return WhatsappApiService.formatLinkedNumber(
+          _linkedInstance?.linkedNumber,
+        ) ??
+        _linkedInstance?.instanceId ??
+        '';
+  }
+
   late AnimationController _pulseCtrl;
   late AnimationController _slideCtrl;
   late Animation<double> _pulseAnim;
@@ -37,14 +62,16 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
       vsync: this,
       duration: const Duration(milliseconds: 2000),
     )..repeat(reverse: true);
-    _pulseAnim = Tween<double>(begin: 0.95, end: 1.05).animate(
-      CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
-    );
+    _pulseAnim = Tween<double>(
+      begin: 0.95,
+      end: 1.05,
+    ).animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
 
     _slideCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
     );
+
     Future.delayed(const Duration(milliseconds: 200), () {
       if (mounted) _slideCtrl.forward();
     });
@@ -80,14 +107,28 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
     if (phone.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Enter your WhatsApp number'),
-          backgroundColor: Colors.red.shade400,
+          content: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.white, size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Please enter your WhatsApp number',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          backgroundColor: _AppColors.danger,
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          margin: const EdgeInsets.all(16),
         ),
       );
       return;
     }
+
+    FocusScope.of(context).unfocus();
 
     setState(() {
       _isLoading = true;
@@ -109,7 +150,15 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
       if (mounted) {
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to get code: $e'), backgroundColor: Colors.red.shade400),
+          SnackBar(
+            content: Text('Failed to get code: $e'),
+            backgroundColor: _AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            margin: const EdgeInsets.all(16),
+          ),
         );
       }
     }
@@ -144,9 +193,26 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
         );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('WhatsApp connected${status.name != null ? ': ${status.name}' : ''}'),
-            backgroundColor: const Color(0xFF25D366),
+            content: Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'WhatsApp connected${status.name != null ? ': ${status.name}' : ''}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            backgroundColor: _AppColors.success,
             behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            margin: const EdgeInsets.all(16),
           ),
         );
         Navigator.pop(context, true);
@@ -171,12 +237,18 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
             children: [
               Icon(Icons.check_circle, color: Colors.white, size: 18),
               SizedBox(width: 8),
-              Text('Code copied!'),
+              Text(
+                'Code copied!',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
             ],
           ),
-          backgroundColor: const Color(0xFF25D366),
+          backgroundColor: _AppColors.primaryBlue,
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          margin: const EdgeInsets.all(16),
           duration: const Duration(seconds: 1),
         ),
       );
@@ -199,13 +271,15 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
         _isCheckingStatus = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('WhatsApp logged out and local session cleared')),
+        const SnackBar(
+          content: Text('WhatsApp logged out and local session cleared'),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Logout failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Logout failed: $e')));
     } finally {
       if (mounted) {
         setState(() => _isManagingSession = false);
@@ -223,14 +297,14 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
       await Future<void>.delayed(const Duration(seconds: 2));
       await _loadLinkedInstance();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Reconnect request sent to server')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Reconnect request sent')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Reconnect failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Reconnect failed: $e')));
     } finally {
       if (mounted) {
         setState(() => _isManagingSession = false);
@@ -257,13 +331,17 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
         _linkedInstance = null;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Server session cleared. Generate a new pairing code to relogin.')),
+        const SnackBar(
+          content: Text(
+            'Session cleared. Generate a new pairing code to relogin.',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Reset failed: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Reset failed: $e')));
     } finally {
       if (mounted) {
         setState(() => _isManagingSession = false);
@@ -271,464 +349,196 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final qrImage = _pairingSession?.qrCode;
-    final hasPairCode = (_pairingSession?.pairCode ?? '').isNotEmpty;
-    final hasQrImage = qrImage != null && qrImage.startsWith('data:image');
+  Future<void> _cleanupUnlinkedInstances() async {
+    setState(() {
+      _isManagingSession = true;
+      _isLoading = false;
+    });
 
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF075E54),
-              Color(0xFF128C7E),
-              Color(0xFF25D366),
-            ],
-            stops: [0.0, 0.4, 1.0],
-          ),
+    try {
+      await _api.cleanupAllInstances();
+      await _subscriptionService.clearWhatsappSession();
+      _statusTimer?.cancel();
+      if (!mounted) return;
+      setState(() {
+        _linkedInstance = null;
+        _pairingSession = null;
+        _isCheckingStatus = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Clear successful'),
         ),
-        child: SafeArea(
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Refresh failed: $e')));
+    } finally {
+      if (mounted) {
+        setState(() => _isManagingSession = false);
+      }
+    }
+  }
+
+  void _showLinkInfoDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        backgroundColor: Colors.white,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // ── Custom App Bar ──
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Row(
+              // Header icon
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF0D47A1), Color(0xFF1976D2)],
+                  ),
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: _AppColors.primaryBlue.withValues(alpha: 0.25),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.link_rounded,
+                  color: Colors.white,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'How to Link WhatsApp',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: _AppColors.darkText,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Follow these steps to connect your WhatsApp account',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: _AppColors.mutedText,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // Steps
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: _AppColors.paleBlue,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: _AppColors.surfaceBlue),
+                ),
+                child: const Column(
                   children: [
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.arrow_back_ios_rounded, color: Colors.white, size: 20),
+                    _InfoStepRow(
+                      number: '1',
+                      title: 'Enter Phone Number',
+                      desc:
+                          'Type your WhatsApp number with country code (e.g. +91)',
                     ),
-                    const Expanded(
-                      child: Text(
-                        'Connect WhatsApp',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
+                    SizedBox(height: 12),
+                    _InfoStepRow(
+                      number: '2',
+                      title: 'Get Pairing Code',
+                      desc:
+                          'Tap the button to generate a unique pairing code or QR',
                     ),
-                    const SizedBox(width: 48), // Balance
+                    SizedBox(height: 12),
+                    _InfoStepRow(
+                      number: '3',
+                      title: 'Open WhatsApp',
+                      desc: 'Go to Settings → Linked Devices → Link a Device',
+                    ),
+                    SizedBox(height: 12),
+                    _InfoStepRow(
+                      number: '4',
+                      title: 'Enter Code / Scan QR',
+                      desc:
+                          'Use "Link with Phone Number" and enter the code, or scan the QR',
+                    ),
+                    SizedBox(height: 12),
+                    _InfoStepRow(
+                      number: '5',
+                      title: 'Done!',
+                      desc: 'Your WhatsApp will be connected automatically',
+                    ),
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
 
-              // ── Content ──
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.3),
-                      end: Offset.zero,
-                    ).animate(CurvedAnimation(parent: _slideCtrl, curve: Curves.easeOutCubic)),
-                    child: FadeTransition(
-                      opacity: _slideCtrl,
-                      child: Column(
-                        children: [
-                          const SizedBox(height: 20),
-
-                          // ── WhatsApp Icon with Pulse ──
-                          AnimatedBuilder(
-                            animation: _pulseAnim,
-                            builder: (context, child) {
-                              return Transform.scale(
-                                scale: _pulseAnim.value,
-                                child: child,
-                              );
-                            },
-                            child: Container(
-                              width: 100,
-                              height: 100,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white.withValues(alpha: 0.15),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.3),
-                                  width: 2,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF25D366).withValues(alpha: 0.3),
-                                    blurRadius: 30,
-                                    spreadRadius: 5,
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(Icons.chat_rounded, color: Colors.white, size: 48),
-                            ),
-                          ),
-
-
-                          const SizedBox(height: 28),
-
-                          if (_linkedInstance != null) ...[
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(18),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(22),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.18),
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Current Session',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    _linkedInstance?.linkedNumber?.isNotEmpty == true
-                                        ? _linkedInstance!.linkedNumber!
-                                        : _linkedInstance!.instanceId,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  if ((_linkedInstance?.linkedName ?? '').isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 4),
-                                      child: Text(
-                                        _linkedInstance!.linkedName!,
-                                        style: TextStyle(
-                                          color: Colors.white.withValues(alpha: 0.8),
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ),
-                                  const SizedBox(height: 14),
-                                  Wrap(
-                                    spacing: 10,
-                                    runSpacing: 10,
-                                    children: [
-                                      _sessionActionButton(
-                                        label: 'Reconnect',
-                                        icon: Icons.refresh_rounded,
-                                        color: const Color(0xFF25D366),
-                                        onTap: _isManagingSession ? null : _reconnectSession,
-                                      ),
-                                      _sessionActionButton(
-                                        label: 'Logout',
-                                        icon: Icons.logout_rounded,
-                                        color: Colors.orange,
-                                        onTap: _isManagingSession ? null : _logoutSession,
-                                      ),
-                                      _sessionActionButton(
-                                        label: 'Reset Session',
-                                        icon: Icons.delete_sweep_rounded,
-                                        color: Colors.redAccent,
-                                        onTap: _isManagingSession ? null : _resetSession,
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-                          ],
-
-                          // ── Glass Card ──
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(22),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.2),
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.1),
-                                  blurRadius: 20,
-                                  offset: const Offset(0, 8),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: const Icon(Icons.phone_android_rounded, color: Colors.white, size: 20),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    const Text(
-                                      'Enter Phone Number',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 48),
-                                  child: Text(
-                                    'Your WhatsApp registered number with country code',
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.6),
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 18),
-
-                                // Phone Input
-                                Container(
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
-                                  ),
-                                  child: TextField(
-                                    controller: _phoneCtrl,
-                                    keyboardType: TextInputType.phone,
-                                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 1),
-                                    cursorColor: Colors.white,
-                                    decoration: InputDecoration(
-                                      hintText: '+91 98765 43210',
-                                      hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 15),
-                                      prefixIcon: Icon(Icons.dialpad_rounded, color: Colors.white.withValues(alpha: 0.5), size: 20),
-                                      border: InputBorder.none,
-                                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                                    ),
-                                  ),
-                                ),
-
-                                const SizedBox(height: 18),
-
-                                // Submit Button
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: 50,
-                                  child: ElevatedButton(
-                                    onPressed: (_isLoading || _isManagingSession)
-                                        ? null
-                                        : _getPairingCode,
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.white,
-                                      foregroundColor: const Color(0xFF075E54),
-                                      disabledBackgroundColor: Colors.white.withValues(alpha: 0.5),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                      elevation: 0,
-                                    ),
-                                    child: _isLoading
-                                        ? const SizedBox(
-                                            height: 22, width: 22,
-                                            child: CircularProgressIndicator(
-                                              color: Color(0xFF075E54),
-                                              strokeWidth: 2.5,
-                                            ),
-                                          )
-                                        : const Row(
-                                            mainAxisAlignment: MainAxisAlignment.center,
-                                            children: [
-                                              Icon(Icons.link_rounded, size: 20),
-                                              SizedBox(width: 8),
-                                              Text(
-                                                'GET PAIRING CODE',
-                                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 0.5),
-                                              ),
-                                            ],
-                                          ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                          // ── Pairing Code Result ──
-                          if (_pairingSession != null) ...[
-                            const SizedBox(height: 24),
-                            TweenAnimationBuilder<double>(
-                              tween: Tween(begin: 0.0, end: 1.0),
-                              duration: const Duration(milliseconds: 500),
-                              curve: Curves.easeOutBack,
-                              builder: (context, value, child) {
-                                return Transform.scale(
-                                  scale: value,
-                                  child: Opacity(opacity: value.clamp(0.0, 1.0), child: child),
-                                );
-                              },
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 24),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(24),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.15),
-                                      blurRadius: 25,
-                                      offset: const Offset(0, 10),
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  children: [
-                                    if (_isCheckingStatus) ...[
-                                      const SizedBox(
-                                        width: 24,
-                                        height: 24,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.5,
-                                          color: Color(0xFF25D366),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      const Text(
-                                        'Waiting for WhatsApp confirmation...',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFF128C7E),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                    ],
-                                    Container(
-                                      width: 50, height: 50,
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF25D366).withValues(alpha: 0.1),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(Icons.check_circle_rounded, color: Color(0xFF25D366), size: 30),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Text(
-                                      hasPairCode ? 'Your Pairing Code' : 'Scan QR to Connect',
-                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF555A6E)),
-                                    ),
-                                    const SizedBox(height: 14),
-
-                                    if (hasPairCode)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                                        decoration: BoxDecoration(
-                                          gradient: const LinearGradient(
-                                            colors: [Color(0xFF075E54), Color(0xFF128C7E)],
-                                          ),
-                                          borderRadius: BorderRadius.circular(14),
-                                        ),
-                                        child: Text(
-                                          _pairingSession!.pairCode,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 28,
-                                            fontWeight: FontWeight.bold,
-                                            letterSpacing: 6,
-                                            fontFamily: 'monospace',
-                                          ),
-                                        ),
-                                      ),
-                                    if (!hasPairCode && hasQrImage)
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(14),
-                                        child: Image.memory(
-                                          base64Decode(qrImage.split(',').last),
-                                          width: 220,
-                                          height: 220,
-                                          fit: BoxFit.contain,
-                                        ),
-                                      ),
-                                    if (!hasPairCode && !hasQrImage)
-                                      const Text(
-                                        'Pair code not available yet. Please try again in a few seconds.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: Color(0xFF555A6E),
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      'Instance ID: ${_pairingSession!.instanceId}',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Color(0xFF555A6E),
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    if (hasPairCode)
-                                      TextButton.icon(
-                                        onPressed: _copyCode,
-                                        icon: const Icon(Icons.copy_rounded, size: 16),
-                                        label: const Text('Copy Code', style: TextStyle(fontWeight: FontWeight.w600)),
-                                        style: TextButton.styleFrom(foregroundColor: const Color(0xFF128C7E)),
-                                      ),
-
-                                    const SizedBox(height: 16),
-                                    Container(
-                                      padding: const EdgeInsets.all(16),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFF0FAF6),
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                      child: Column(
-                                        children: [
-                                          _StepRow(number: '1', text: 'Open WhatsApp on your phone'),
-                                          const SizedBox(height: 10),
-                                          _StepRow(number: '2', text: 'Go to Linked Devices'),
-                                          const SizedBox(height: 10),
-                                          _StepRow(number: '3', text: hasPairCode ? 'Tap "Link with Phone Number"' : 'Tap "Link a device"'),
-                                          const SizedBox(height: 10),
-                                          _StepRow(number: '4', text: hasPairCode ? 'Enter the code above' : 'Scan the QR code above'),
-                                        ],
-                                      ),
-                                    ),
-                                    if (!_isCheckingStatus) ...[
-                                      const SizedBox(height: 12),
-                                      TextButton.icon(
-                                        onPressed: _pairingSession == null ? null : _startStatusPolling,
-                                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                                        label: const Text('Check Connection'),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: const Color(0xFF128C7E),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-
-                          const SizedBox(height: 40),
-                        ],
+              // Note
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF8E1),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFFE0B2)),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.lightbulb_outline_rounded,
+                      color: Color(0xFFFFA726),
+                      size: 16,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Your WhatsApp session stays active even when this app is closed. You can manage it anytime.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF5D4037),
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
+                        ),
                       ),
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+
+              // Close button
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _AppColors.primaryBlue,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    elevation: 0,
+                  ),
+                  child: const Text(
+                    'Got it',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                   ),
                 ),
               ),
@@ -738,52 +548,1199 @@ class _WhatsappConnectScreenState extends State<WhatsappConnectScreen>
       ),
     );
   }
-}
 
-Widget _sessionActionButton({
-  required String label,
-  required IconData icon,
-  required Color color,
-  required VoidCallback? onTap,
-}) {
-  return SizedBox(
-    height: 40,
-    child: ElevatedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 16),
-      label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: color,
-        foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  @override
+  Widget build(BuildContext context) {
+    final qrImage = _pairingSession?.qrCode;
+    final hasPairCode = (_pairingSession?.pairCode ?? '').isNotEmpty;
+    final hasQrImage = qrImage != null && qrImage.startsWith('data:image');
+
+    final statusBarHeight = MediaQuery.of(context).padding.top;
+
+    return Scaffold(
+      backgroundColor: _AppColors.paleBlue,
+      body: Column(
+        children: [
+          // ── Premium Blue App Bar (extends behind status bar) ──
+          Container(
+            padding: EdgeInsets.fromLTRB(16, statusBarHeight + 12, 16, 16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFF0D47A1),
+                  Color(0xFF1565C0),
+                  Color(0xFF1976D2),
+                ],
+              ),
+              borderRadius: const BorderRadius.only(
+                bottomLeft: Radius.circular(24),
+                bottomRight: Radius.circular(24),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: _AppColors.primaryBlue.withValues(alpha: 0.25),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => Navigator.pop(context),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        color: Colors.white,
+                        size: 16,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Connect WhatsApp',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Link your number to start messaging',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.7),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _showLinkInfoDialog,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.info_outline_rounded,
+                        color: Colors.white,
+                        size: 17,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // ── Content ──
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: SlideTransition(
+                position:
+                    Tween<Offset>(
+                      begin: const Offset(0, 0.3),
+                      end: Offset.zero,
+                    ).animate(
+                      CurvedAnimation(
+                        parent: _slideCtrl,
+                        curve: Curves.easeOutCubic,
+                      ),
+                    ),
+                child: FadeTransition(
+                  opacity: _slideCtrl,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 22),
+
+                      // ── WhatsApp Logo ──
+                      AnimatedBuilder(
+                        animation: _pulseAnim,
+                        builder: (context, child) {
+                          return Transform.scale(
+                            scale: _pulseAnim.value,
+                            child: child,
+                          );
+                        },
+                        child: Container(
+                          width: 80,
+                          height: 80,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFF1565C0), Color(0xFF42A5F5)],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _AppColors.primaryBlue.withValues(
+                                  alpha: 0.3,
+                                ),
+                                blurRadius: 30,
+                                spreadRadius: 4,
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.chat_rounded,
+                            color: Colors.white,
+                            size: 38,
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 22),
+
+                      // ── Current Session Card ──
+                      if (_linkedInstance != null) ...[
+                        _buildSessionCard(),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // ── Phone Number Input Card ──
+                      _buildPhoneInputCard(),
+
+                      // ── Pairing Code Result ──
+                      if (_pairingSession != null) ...[
+                        const SizedBox(height: 18),
+                        _buildPairingCodeCard(hasPairCode, hasQrImage, qrImage),
+                      ],
+
+                      if (_linkedInstance == null) ...[
+                        const SizedBox(height: 18),
+                        _buildRefreshSessionButton(),
+                      ],
+
+                      const SizedBox(height: 40),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
+
+  // ── Current Session Card ──
+  Widget _buildSessionCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: _AppColors.surfaceBlue,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
+                  Icons.link_rounded,
+                  color: _AppColors.primaryBlue,
+                  size: 17,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Text(
+                'Active Session',
+                style: TextStyle(
+                  color: _AppColors.darkText,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _AppColors.success.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: _AppColors.success.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: const Text(
+                  'LINKED',
+                  style: TextStyle(
+                    color: _AppColors.success,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _AppColors.paleBlue,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _AppColors.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [_AppColors.primaryBlue, _AppColors.accentBlue],
+                    ),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.person_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _displayLinkedNumber(),
+                        style: const TextStyle(
+                          color: _AppColors.darkText,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      if ((_linkedInstance?.linkedName ?? '').isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            _linkedInstance!.linkedName!,
+                            style: const TextStyle(
+                              color: _AppColors.mutedText,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _modernSessionButton(
+                  label: 'Reconnect',
+                  icon: Icons.refresh_rounded,
+                  color: _AppColors.primaryBlue,
+                  onTap: _isManagingSession ? null : _reconnectSession,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _modernSessionButton(
+                  label: 'Logout',
+                  icon: Icons.logout_rounded,
+                  color: _AppColors.warning,
+                  onTap: _isManagingSession ? null : _logoutSession,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _modernSessionButton(
+                  label: 'Reset',
+                  icon: Icons.delete_sweep_rounded,
+                  color: _AppColors.danger,
+                  onTap: _isManagingSession ? null : _resetSession,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _modernSessionButton({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required VoidCallback? onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 40,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color.withValues(alpha: 0.25)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Phone Number Input Card ──
+  Widget _buildPhoneInputCard() {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _AppColors.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
+          ),
+          BoxShadow(
+            color: _AppColors.primaryBlue.withValues(alpha: 0.04),
+            blurRadius: 40,
+            offset: const Offset(0, 12),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Card Header with blue accent
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            decoration: BoxDecoration(
+              color: _AppColors.surfaceBlue.withValues(alpha: 0.5),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(20),
+                topRight: Radius.circular(20),
+              ),
+              border: Border(
+                bottom: BorderSide(
+                  color: _AppColors.border.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [_AppColors.deepBlue, _AppColors.primaryBlue],
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _AppColors.primaryBlue.withValues(alpha: 0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.phone_android_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Phone Number',
+                        style: TextStyle(
+                          color: _AppColors.darkText,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      SizedBox(height: 1),
+                      Text(
+                        'Enter with country code (e.g. +91)',
+                        style: TextStyle(
+                          color: _AppColors.mutedText,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Phone Input Field
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
+            child: Container(
+              decoration: BoxDecoration(
+                color: _AppColors.paleBlue,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: _AppColors.border, width: 1.5),
+              ),
+              child: Row(
+                children: [
+                  // Dialpad icon section
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        right: BorderSide(color: _AppColors.border, width: 1),
+                      ),
+                    ),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: _AppColors.surfaceBlue,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(
+                        Icons.dialpad_rounded,
+                        color: _AppColors.primaryBlue,
+                        size: 15,
+                      ),
+                    ),
+                  ),
+                  // Phone number text field
+                  Expanded(
+                    child: TextField(
+                      controller: _phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      style: const TextStyle(
+                        color: _AppColors.darkText,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.2,
+                      ),
+                      cursorColor: _AppColors.primaryBlue,
+                      cursorWidth: 2,
+                      decoration: const InputDecoration(
+                        hintText: '+91 98765 43210',
+                        hintStyle: TextStyle(
+                          color: _AppColors.mutedText,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w400,
+                          letterSpacing: 0.5,
+                        ),
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // Submit Button — Premium Blue
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+            child: SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton(
+                onPressed: (_isLoading || _isManagingSession)
+                    ? null
+                    : _getPairingCode,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _AppColors.primaryBlue,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: _AppColors.primaryBlue.withValues(
+                    alpha: 0.4,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  elevation: 0,
+                  shadowColor: Colors.transparent,
+                ),
+                child: _isLoading
+                    ? Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              color: Colors.white.withValues(alpha: 0.9),
+                              strokeWidth: 2,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Connecting...',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                              color: Colors.white.withValues(alpha: 0.9),
+                            ),
+                          ),
+                        ],
+                      )
+                    : const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.link_rounded, size: 20),
+                          SizedBox(width: 10),
+                          Text(
+                            'Get Pairing Code',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Pairing Code Card ──
+  Widget _buildRefreshSessionButton() {
+    final isDisabled = _isManagingSession || _isLoading;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: SizedBox(
+        width: double.infinity,
+        height: 50,
+        child: OutlinedButton.icon(
+          onPressed: isDisabled ? null : _cleanupUnlinkedInstances,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _AppColors.primaryBlue,
+            side: BorderSide(
+              color: _AppColors.primaryBlue.withValues(alpha: 0.28),
+              width: 1.4,
+            ),
+            backgroundColor: Colors.white,
+            disabledForegroundColor: _AppColors.primaryBlue.withValues(
+              alpha: 0.45,
+            ),
+            disabledBackgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          icon: isDisabled
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: _AppColors.primaryBlue.withValues(alpha: 0.75),
+                  ),
+                )
+              : const Icon(Icons.refresh_rounded, size: 20),
+          label: const Text(
+            'Refresh Session',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPairingCodeCard(
+    bool hasPairCode,
+    bool hasQrImage,
+    String? qrImage,
+  ) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 500),
+      curve: Curves.easeOutBack,
+      builder: (context, value, child) {
+        return Transform.scale(
+          scale: value,
+          child: Opacity(opacity: value.clamp(0.0, 1.0), child: child),
+        );
+      },
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: _AppColors.border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 20,
+              offset: const Offset(0, 6),
+            ),
+            BoxShadow(
+              color: _AppColors.primaryBlue.withValues(alpha: 0.04),
+              blurRadius: 40,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            // Status bar — checking connection
+            if (_isCheckingStatus)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 18,
+                ),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF0D47A1), Color(0xFF1976D2)],
+                  ),
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(20),
+                    topRight: Radius.circular(20),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white.withValues(alpha: 0.9),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Text(
+                      'Waiting for confirmation...',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              child: Column(
+                children: [
+                  // Header row — icon + title inline
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: _AppColors.surfaceBlue,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.check_circle_rounded,
+                          color: _AppColors.primaryBlue,
+                          size: 16,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        hasPairCode
+                            ? 'Your Pairing Code'
+                            : 'Scan QR to Connect',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: _AppColors.darkText,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // ── Compact Pairing Code ──
+                  if (hasPairCode)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF0D47A1), Color(0xFF1976D2)],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _AppColors.primaryBlue.withValues(
+                              alpha: 0.2,
+                            ),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        _pairingSession!.pairCode.length > 4
+                            ? '${_pairingSession!.pairCode.substring(0, _pairingSession!.pairCode.length ~/ 2)} ${_pairingSession!.pairCode.substring(_pairingSession!.pairCode.length ~/ 2)}'
+                            : _pairingSession!.pairCode,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.4,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+
+                  // QR Code
+                  if (!hasPairCode && hasQrImage)
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _AppColors.border),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.memory(
+                          base64Decode(qrImage!.split(',').last),
+                          width: 180,
+                          height: 180,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+
+                  if (!hasPairCode && !hasQrImage)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8E1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFFE0B2)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(
+                            Icons.hourglass_top_rounded,
+                            color: _AppColors.warning,
+                            size: 15,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Pair code not available yet. Please try again.',
+                              style: TextStyle(
+                                color: Color(0xFF5D4037),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  const SizedBox(height: 10),
+
+                  // Instance ID + Copy inline
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _AppColors.paleBlue,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: _AppColors.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.fingerprint_rounded,
+                              size: 11,
+                              color: _AppColors.mutedText,
+                            ),
+                            const SizedBox(width: 4),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 120),
+                              child: Text(
+                                _pairingSession!.instanceId,
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  color: _AppColors.mutedText,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (hasPairCode) ...[
+                        const SizedBox(width: 8),
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: _copyCode,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _AppColors.surfaceBlue,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: _AppColors.primaryBlue.withValues(
+                                    alpha: 0.2,
+                                  ),
+                                ),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.copy_rounded,
+                                    size: 11,
+                                    color: _AppColors.primaryBlue,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Copy',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 11,
+                                      color: _AppColors.primaryBlue,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // Compact Steps
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: _AppColors.paleBlue,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _AppColors.surfaceBlue),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(
+                              Icons.format_list_numbered_rounded,
+                              size: 13,
+                              color: _AppColors.primaryBlue,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'How to link',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: _AppColors.primaryBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        _ModernStepRow(
+                          number: '1',
+                          text: 'Open WhatsApp → Linked Devices',
+                        ),
+                        const SizedBox(height: 5),
+                        _ModernStepRow(
+                          number: '2',
+                          text: hasPairCode
+                              ? 'Tap "Link with Phone Number"'
+                              : 'Tap "Link a device"',
+                        ),
+                        const SizedBox(height: 5),
+                        _ModernStepRow(
+                          number: '3',
+                          text: hasPairCode
+                              ? 'Enter the code above'
+                              : 'Scan the QR code above',
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  if (!_isCheckingStatus) ...[
+                    const SizedBox(height: 10),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: _pairingSession == null
+                            ? null
+                            : _startStatusPolling,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: _AppColors.border),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.refresh_rounded,
+                                size: 14,
+                                color: _AppColors.primaryBlue,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Check Connection',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 11,
+                                  color: _AppColors.primaryBlue,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _StepRow extends StatelessWidget {
+class _ModernStepRow extends StatelessWidget {
   final String number;
   final String text;
-  const _StepRow({required this.number, required this.text});
+  const _ModernStepRow({required this.number, required this.text});
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
         Container(
-          width: 24, height: 24,
-          decoration: const BoxDecoration(
-            color: Color(0xFF25D366),
-            shape: BoxShape.circle,
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [_AppColors.deepBlue, _AppColors.primaryBlue],
+            ),
+            borderRadius: BorderRadius.circular(6),
           ),
           child: Center(
-            child: Text(number, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+            child: Text(
+              number,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         Expanded(
-          child: Text(text, style: const TextStyle(fontSize: 13, color: Color(0xFF2C3E50), fontWeight: FontWeight.w500)),
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 12,
+              color: _AppColors.bodyText,
+              fontWeight: FontWeight.w500,
+              height: 1.3,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _InfoStepRow extends StatelessWidget {
+  final String number;
+  final String title;
+  final String desc;
+  const _InfoStepRow({
+    required this.number,
+    required this.title,
+    required this.desc,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 22,
+          height: 22,
+          margin: const EdgeInsets.only(top: 1),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF0D47A1), Color(0xFF1565C0)],
+            ),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Center(
+            child: Text(
+              number,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: _AppColors.darkText,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                desc,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: _AppColors.mutedText,
+                  fontWeight: FontWeight.w400,
+                  height: 1.3,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

@@ -2,6 +2,8 @@ import 'package:autoreply/core/theme/app_colors.dart';
 import 'package:autoreply/features/autoreply/welcome_message/models/welcome_message_model.dart';
 import 'package:autoreply/features/autoreply/welcome_message/screens/welcome_message_editor_screen.dart';
 import 'package:autoreply/features/autoreply/welcome_message/storage/welcome_message_storage.dart';
+import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
 import 'package:flutter/material.dart';
 
 class WelcomeMessageLibraryScreen extends StatefulWidget {
@@ -15,6 +17,10 @@ class WelcomeMessageLibraryScreen extends StatefulWidget {
 class _WelcomeMessageLibraryScreenState
     extends State<WelcomeMessageLibraryScreen> {
   final WelcomeMessageStorage _storage = WelcomeMessageStorage();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
+
+  bool get _isPremiumUser =>
+      _subscriptionService.currentUserNotifier.value?.isPremium ?? false;
 
   @override
   void initState() {
@@ -25,6 +31,21 @@ class _WelcomeMessageLibraryScreenState
   }
 
   Future<void> _openEditor([WelcomeMessageFlow? flow]) async {
+    final isCreating = flow == null;
+    if (isCreating &&
+        !_isPremiumUser &&
+        _storage.flows.length >= AppUserSubscription.freeAutoReplyLimit) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Free users can create up to 5 auto-reply flows. Upgrade for unlimited.',
+          ),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -62,8 +83,11 @@ class _WelcomeMessageLibraryScreenState
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.waving_hand_rounded,
-                      size: 80, color: Colors.grey.shade300),
+                  Icon(
+                    Icons.waving_hand_rounded,
+                    size: 80,
+                    color: Colors.grey.shade300,
+                  ),
                   const SizedBox(height: 16),
                   Text(
                     'No welcome message flows yet',
@@ -114,15 +138,17 @@ class _WelcomeMessageLibraryScreenState
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: (flow.isActive ? Colors.green : Colors.orange)
-                                .withValues(alpha: 0.1),
+                            color:
+                                (flow.isActive ? Colors.green : Colors.orange)
+                                    .withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
                             flow.isActive ? 'Active' : 'Paused',
                             style: TextStyle(
-                              color:
-                                  flow.isActive ? Colors.green : Colors.orange,
+                              color: flow.isActive
+                                  ? Colors.green
+                                  : Colors.orange,
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
                             ),

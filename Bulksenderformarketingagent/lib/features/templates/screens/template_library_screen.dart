@@ -3,6 +3,7 @@ import 'package:autoreply/data/local/template_storage.dart';
 import 'package:autoreply/data/models/button_template_model.dart';
 import 'package:autoreply/features/templates/screens/create_list_template_screen.dart';
 import 'package:autoreply/features/templates/screens/create_template_screen.dart';
+import 'package:autoreply/features/templates/widgets/whatsapp_preview_card.dart';
 import 'package:flutter/material.dart';
 
 class TemplateLibraryScreen extends StatefulWidget {
@@ -51,6 +52,7 @@ class _TemplateLibraryScreenState extends State<TemplateLibraryScreen> {
                 final t = templates[index];
                 return _TemplateCard(
                   template: t,
+                  onPreview: () => _showTemplatePreview(context, t),
                   onDelete: () {
                     TemplateStorage().removeTemplate(t.id);
                     _refresh();
@@ -87,13 +89,157 @@ class _TemplateLibraryScreenState extends State<TemplateLibraryScreen> {
       ),
     );
   }
+
+  void _showTemplatePreview(BuildContext context, ButtonTemplateModel template) {
+    showDialog<void>(
+      context: context,
+      builder: (context) {
+        final isList = template.templateType == TemplateLibraryType.list;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          backgroundColor: Colors.transparent,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFEFF7F2), Color(0xFFDDEEE5)],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.14),
+                  blurRadius: 28,
+                  offset: const Offset(0, 16),
+                ),
+              ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF25D366).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(
+                          Icons.remove_red_eye_rounded,
+                          color: Color(0xFF128C7E),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Live Preview',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF1A1D26),
+                              ),
+                            ),
+                            Text(
+                              template.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade700,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close_rounded),
+                        color: Colors.grey.shade700,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFFD7F5E3), Color(0xFFEEF9F2)],
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor: const Color(0xFF25D366),
+                              child: const Icon(
+                                Icons.chat_bubble_rounded,
+                                size: 16,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'WhatsApp Canvas',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.grey.shade800,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Center(
+                          child: WhatsappPreviewCard(
+                            title: template.title,
+                            caption: template.caption,
+                            footer: template.footer,
+                            imageUrl: template.imageUrl,
+                            buttons: template.buttons,
+                            isListTemplate: isList,
+                            listButtonText: template.listButtonText,
+                            sections: template.sections,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _TemplateCard extends StatelessWidget {
   final ButtonTemplateModel template;
+  final VoidCallback onPreview;
   final VoidCallback onDelete;
 
-  const _TemplateCard({required this.template, required this.onDelete});
+  const _TemplateCard({
+    required this.template,
+    required this.onPreview,
+    required this.onDelete,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -137,8 +283,33 @@ class _TemplateCard extends StatelessWidget {
                 children: [
                   Text(template.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 3),
+                  Text(
+                    isList ? 'List message' : 'Button message',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: isList ? Colors.green.shade700 : AppColors.primaryBlue,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
                   Flexible(
-                    child: Text(template.caption, style: TextStyle(color: Colors.grey.shade600, fontSize: 11), maxLines: 2, overflow: TextOverflow.ellipsis),
+                    child: Text(
+                      isList
+                          ? 'Menu style message with multiple selectable rows.'
+                          : 'Quick action message with tap buttons.',
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Flexible(
+                    child: Text(
+                      template.caption,
+                      style: TextStyle(color: Colors.grey.shade500, fontSize: 10),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   const Spacer(),
                   Row(
@@ -151,17 +322,34 @@ class _TemplateCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          isList ? '$listRows Rows' : '${template.buttons.length} Btn',
+                          isList ? 'List Menu' : 'Button Msg',
                           style: TextStyle(
                             color: isList ? Colors.green : AppColors.primaryBlue,
                             fontSize: 9,
                             fontWeight: FontWeight.bold,
                           ),
+                          ),
                         ),
-                      ),
-                      InkWell(
-                        onTap: onDelete,
-                        child: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 16),
+                      Row(
+                        children: [
+                          InkWell(
+                            onTap: onPreview,
+                            child: const Icon(
+                              Icons.remove_red_eye_outlined,
+                              color: Color(0xFF128C7E),
+                              size: 17,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          InkWell(
+                            onTap: onDelete,
+                            child: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.redAccent,
+                              size: 16,
+                            ),
+                          ),
+                        ],
                       )
                     ],
                   )

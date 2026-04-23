@@ -1,11 +1,12 @@
 import 'package:autoreply/core/theme/app_colors.dart';
 import 'package:autoreply/data/local/contact_storage.dart';
 import 'package:autoreply/data/models/contact_group_model.dart';
+import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
 import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:autoreply/features/contacts/sheets_import/services/sheets_import_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class SheetsImportScreen extends StatefulWidget {
   const SheetsImportScreen({super.key});
@@ -15,12 +16,70 @@ class SheetsImportScreen extends StatefulWidget {
 }
 
 class _SheetsImportScreenState extends State<SheetsImportScreen> {
+  static const String _newGroupValue = '__new_group__';
   final _syncService = ServerSyncService();
+  final _subscriptionService = SubscriptionService.instance;
   final _urlController = TextEditingController();
   final _groupNameController = TextEditingController();
   List<ContactModel>? _previewContacts;
+  final Set<int> _selectedContactIndexes = <int>{};
+  String _selectedTargetGroupId = _newGroupValue;
   bool _isLoading = false;
   String? _errorMessage;
+
+  List<ContactGroupModel> get _existingGroups => ContactStorage().groups;
+  bool get _isCreatingNewGroup => _selectedTargetGroupId == _newGroupValue;
+
+  int get _displayCount {
+    final contacts = _previewContacts;
+    if (contacts == null) {
+      return 0;
+    }
+    return contacts.length > 50 ? 50 : contacts.length;
+  }
+
+  bool get _isAllSelected {
+    final contacts = _previewContacts;
+    if (contacts == null || contacts.isEmpty) {
+      return false;
+    }
+    return _selectedContactIndexes.length == contacts.length;
+  }
+
+  List<ContactModel> get _selectedContacts {
+    final contacts = _previewContacts;
+    if (contacts == null || contacts.isEmpty) {
+      return const <ContactModel>[];
+    }
+    final sortedIndexes = _selectedContactIndexes.toList()..sort();
+    return sortedIndexes.map((index) => contacts[index]).toList();
+  }
+
+  void _selectAllContacts(bool value) {
+    final contacts = _previewContacts;
+    if (contacts == null) {
+      return;
+    }
+    setState(() {
+      if (value) {
+        _selectedContactIndexes
+          ..clear()
+          ..addAll(List<int>.generate(contacts.length, (index) => index));
+      } else {
+        _selectedContactIndexes.clear();
+      }
+    });
+  }
+
+  void _toggleContactSelection(int index, bool value) {
+    setState(() {
+      if (value) {
+        _selectedContactIndexes.add(index);
+      } else {
+        _selectedContactIndexes.remove(index);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -31,24 +90,65 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
 
   Future<void> _pasteFromClipboard() async {
     final clipboardData = await Clipboard.getData('text/plain');
-    if (clipboardData != null && clipboardData.text != null) {
-      _urlController.text = clipboardData.text!;
-    }
-  }
+    final pastedText = clipboardData?.text?.trim();
+    if (pastedText == null || pastedText.isEmpty) return;
 
-  Future<void> _fetchContacts() async {
-    final url = _urlController.text.trim();
-    
-    if (url.isEmpty) {
+    if (SheetsImportService.isValidSheetsUrl(pastedText)) {
       setState(() {
-        _errorMessage = 'Please enter a Google Sheets URL';
+        _urlController.text = pastedText;
+        _errorMessage = null;
       });
       return;
     }
 
-    if (!SheetsImportService.isValidSheetsUrl(url)) {
+    final contacts = SheetsImportService.parsePastedContacts(pastedText);
+    if (contacts.isEmpty) {
       setState(() {
-        _errorMessage = 'Invalid Google Sheets URL. Please provide a valid link.';
+        _urlController.text = pastedText;
+        _errorMessage =
+            'Paste a Google Sheets URL or phone numbers separated by commas / new lines.';
+      });
+      return;
+    }
+
+    setState(() {
+      _urlController.text = pastedText;
+      _previewContacts = contacts;
+      _selectedContactIndexes
+        ..clear()
+        ..addAll(List<int>.generate(contacts.length, (index) => index));
+      _errorMessage = null;
+    });
+  }
+
+  Future<void> _fetchContacts() async {
+    final input = _urlController.text.trim();
+
+    if (input.isEmpty) {
+      setState(() {
+        _errorMessage =
+            'Please enter a Google Sheets URL or paste phone numbers';
+      });
+      return;
+    }
+
+    if (!SheetsImportService.isValidSheetsUrl(input)) {
+      final contacts = SheetsImportService.parsePastedContacts(input);
+      if (contacts.isNotEmpty) {
+        setState(() {
+          _previewContacts = contacts;
+          _selectedContactIndexes
+            ..clear()
+            ..addAll(List<int>.generate(contacts.length, (index) => index));
+          _errorMessage = null;
+          _isLoading = false;
+        });
+        return;
+      }
+
+      setState(() {
+        _errorMessage =
+            'Invalid Google Sheets URL. Or paste phone numbers with commas / new lines.';
       });
       return;
     }
@@ -57,15 +157,17 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
       _isLoading = true;
       _errorMessage = null;
       _previewContacts = null;
+      _selectedContactIndexes.clear();
     });
 
     try {
       print('🚀 Starting import process...');
-      final contacts = await SheetsImportService.importFromSheetsUrl(url);
-      
+      final contacts = await SheetsImportService.importFromSheetsUrl(input);
+
       if (contacts.isEmpty) {
         setState(() {
-          _errorMessage = 'No valid contacts found in the sheet. Make sure it has Name and Phone columns.';
+          _errorMessage =
+              'No valid contacts found in the sheet. Make sure it has Name and Phone columns.';
           _isLoading = false;
         });
         return;
@@ -73,9 +175,12 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
 
       setState(() {
         _previewContacts = contacts;
+        _selectedContactIndexes
+          ..clear()
+          ..addAll(List<int>.generate(contacts.length, (index) => index));
         _isLoading = false;
       });
-      
+
       print('✅ Import successful: ${contacts.length} contacts');
     } catch (e) {
       print('❌ Import failed: $e');
@@ -105,50 +210,128 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
 
   Future<void> _importContacts() async {
     if (_previewContacts == null || _previewContacts!.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('No contacts to import')));
+      return;
+    }
+
+    final selectedContacts = _selectedContacts;
+    if (selectedContacts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No contacts to import')),
+        const SnackBar(content: Text('Please select at least one contact')),
       );
       return;
     }
 
+    final storage = ContactStorage();
+    ContactGroupModel? selectedExistingGroup;
     final groupName = _groupNameController.text.trim();
-    if (groupName.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter a group name')),
-      );
-      return;
+    if (_isCreatingNewGroup) {
+      if (groupName.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please enter a group name')),
+        );
+        return;
+      }
+    } else {
+      try {
+        selectedExistingGroup = _existingGroups.firstWhere(
+          (group) => group.id == _selectedTargetGroupId,
+        );
+      } catch (_) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Please select an existing group')),
+        );
+        return;
+      }
     }
 
-    final newGroup = ContactGroupModel(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      name: groupName,
-      contacts: _previewContacts!,
-      createdAt: DateTime.now(),
-      source: 'Google Sheets',
+    final isPremium =
+        _subscriptionService.currentUserNotifier.value?.isPremium ?? false;
+    final maxFreeContacts = AppUserSubscription.freeMessageLimit;
+    final existingCount = storage.uniqueContactCount;
+    final remainingSlots = maxFreeContacts - existingCount;
+    final additionalUniqueCount = storage.additionalUniqueContactCount(
+      selectedContacts,
     );
 
-    ContactStorage().addGroup(newGroup);
-
-    try {
-      final serverId = await _syncService.syncContactGroup(newGroup);
-      if (serverId != null) {
-        ContactStorage().addGroup(newGroup.copyWith(serverId: serverId.toString()));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Contacts imported locally, server sync failed: $e'),
-            backgroundColor: Colors.orange,
+    if (!isPremium && remainingSlots <= 0 && additionalUniqueCount > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Free plan 10-number limit reached. Delete old contacts first or upgrade to premium.',
           ),
-        );
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    final importContacts = !isPremium && additionalUniqueCount > remainingSlots
+        ? storage.limitContactsToUniqueSlots(selectedContacts, remainingSlots)
+        : selectedContacts;
+
+    if (!isPremium && additionalUniqueCount > remainingSlots) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Free user can keep only 10 total numbers. Imported first $remainingSlots selected contacts.',
+          ),
+          backgroundColor: Colors.orange,
+        ),
+      );
+    }
+
+    final createdSource =
+        SheetsImportService.isValidSheetsUrl(_urlController.text.trim())
+        ? 'Google Sheets'
+        : 'Text';
+    var importedCount = importContacts.length;
+
+    if (_isCreatingNewGroup) {
+      final newGroup = ContactGroupModel(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        name: groupName,
+        contacts: importContacts,
+        createdAt: DateTime.now(),
+        source: createdSource,
+      );
+
+      storage.addGroup(newGroup);
+
+      try {
+        final serverId = await _syncService.syncContactGroup(newGroup);
+        if (serverId != null) {
+          storage.addGroup(newGroup.copyWith(serverId: serverId.toString()));
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Contacts imported locally. Sync failed: $e'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
       }
+    } else {
+      final beforeCount = selectedExistingGroup!.contacts.length;
+      final updatedGroup = storage.mergeContactsIntoGroup(
+        groupId: selectedExistingGroup.id,
+        contacts: importContacts,
+      );
+      importedCount = updatedGroup.contacts.length - beforeCount;
     }
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Successfully imported ${_previewContacts!.length} contacts!'),
+          content: Text(
+            _isCreatingNewGroup
+                ? 'Successfully imported $importedCount contacts!'
+                : 'Added $importedCount new contacts to ${selectedExistingGroup!.name}!',
+          ),
           backgroundColor: Colors.green,
         ),
       );
@@ -160,13 +343,19 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('How to Share Google Sheet', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        title: const Text(
+          'How to Share Google Sheet',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Follow these steps:', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text(
+                'Follow these steps:',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 12),
               _buildStep('1', 'Open your Google Sheet'),
               _buildStep('2', 'Click "Share" button (top-right)'),
@@ -184,7 +373,11 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.lightbulb_outline, color: Colors.amber.shade700, size: 20),
+                    Icon(
+                      Icons.lightbulb_outline,
+                      color: Colors.amber.shade700,
+                      size: 20,
+                    ),
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
@@ -245,7 +438,10 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
     return Scaffold(
       backgroundColor: AppColors.lighterBg,
       appBar: AppBar(
-        title: const Text('Import from Google Sheets', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        title: const Text(
+          'Import from Google Sheets',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+        ),
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
         elevation: 0.5,
@@ -296,7 +492,10 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                     '• Real-time sync from your sheet\n'
                     '• No file download needed\n\n'
                     '💡 Tip: Click help icon (?) for sharing guide',
-                    style: TextStyle(color: Colors.green.shade800, fontSize: 13),
+                    style: TextStyle(
+                      color: Colors.green.shade800,
+                      fontSize: 13,
+                    ),
                   ),
                 ],
               ),
@@ -308,19 +507,22 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
             TextField(
               controller: _urlController,
               decoration: InputDecoration(
-                labelText: 'Google Sheets URL',
-                hintText: 'Paste your Google Sheets link here',
-                prefixIcon: const Icon(Icons.link),
+                labelText: 'Google Sheets URL or phone numbers',
+                hintText: 'Paste sheet link or numbers like +9199..., +9188...',
+                prefixIcon: const Icon(Icons.upload_file_rounded),
                 suffixIcon: IconButton(
                   icon: const Icon(Icons.content_paste),
                   onPressed: _pasteFromClipboard,
                   tooltip: 'Paste from clipboard',
                 ),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 filled: true,
                 fillColor: Colors.white,
               ),
-              maxLines: 2,
+              minLines: 2,
+              maxLines: 4,
             ),
 
             const SizedBox(height: 16),
@@ -334,15 +536,20 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                     ? const SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Icon(Icons.cloud_download_rounded),
-                label: Text(_isLoading ? 'Fetching...' : 'Fetch Contacts'),
+                label: Text(_isLoading ? 'Fetching...' : 'Preview Contacts'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.green,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
             ),
@@ -367,7 +574,10 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                         Expanded(
                           child: Text(
                             _errorMessage!,
-                            style: TextStyle(color: Colors.red.shade900, fontSize: 13),
+                            style: TextStyle(
+                              color: Colors.red.shade900,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],
@@ -377,11 +587,17 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                       ElevatedButton.icon(
                         onPressed: _openHelpGuide,
                         icon: const Icon(Icons.help_outline, size: 16),
-                        label: const Text('How to Share', style: TextStyle(fontSize: 12)),
+                        label: const Text(
+                          'How to Share',
+                          style: TextStyle(fontSize: 12),
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.red.shade100,
                           foregroundColor: Colors.red.shade900,
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           minimumSize: const Size(0, 0),
                         ),
                       ),
@@ -393,19 +609,53 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
 
             if (_previewContacts != null) ...[
               const SizedBox(height: 24),
-              
-              // Group Name Input
-              TextField(
-                controller: _groupNameController,
+
+              DropdownButtonFormField<String>(
+                initialValue: _selectedTargetGroupId,
                 decoration: InputDecoration(
-                  labelText: 'Group Name',
-                  hintText: 'Enter a name for this contact group',
-                  prefixIcon: const Icon(Icons.group_rounded),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  labelText: 'Save To',
+                  prefixIcon: const Icon(Icons.folder_copy_rounded),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   filled: true,
                   fillColor: Colors.white,
                 ),
+                items: [
+                  const DropdownMenuItem<String>(
+                    value: _newGroupValue,
+                    child: Text('Create New Group'),
+                  ),
+                  ..._existingGroups.map(
+                    (group) => DropdownMenuItem<String>(
+                      value: group.id,
+                      child: Text('Add to ${group.name}'),
+                    ),
+                  ),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    _selectedTargetGroupId = value ?? _newGroupValue;
+                  });
+                },
               ),
+
+              if (_isCreatingNewGroup) ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _groupNameController,
+                  decoration: InputDecoration(
+                    labelText: 'Group Name',
+                    hintText: 'Enter a name for this contact group',
+                    prefixIcon: const Icon(Icons.group_rounded),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                  ),
+                ),
+              ],
 
               const SizedBox(height: 24),
 
@@ -418,6 +668,23 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                   color: Color(0xFF2C3E50),
                 ),
               ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Checkbox(
+                    value: _isAllSelected,
+                    onChanged: (value) => _selectAllContacts(value ?? false),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Select All (${_selectedContactIndexes.length}/${_previewContacts!.length})',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
 
               Container(
@@ -429,20 +696,39 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                 ),
                 child: ListView.separated(
                   shrinkWrap: true,
-                  itemCount: _previewContacts!.length > 50 ? 50 : _previewContacts!.length,
-                  separatorBuilder: (_, __) => Divider(height: 1, color: Colors.grey.shade200),
+                  itemCount: _displayCount,
+                  separatorBuilder: (_, __) =>
+                      Divider(height: 1, color: Colors.grey.shade200),
                   itemBuilder: (context, index) {
                     final contact = _previewContacts![index];
+                    final isSelected = _selectedContactIndexes.contains(index);
                     return ListTile(
+                      onTap: () => _toggleContactSelection(index, !isSelected),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                       leading: CircleAvatar(
                         backgroundColor: Colors.green.shade100,
                         child: Text(
                           contact.name[0].toUpperCase(),
-                          style: TextStyle(color: Colors.green.shade700, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            color: Colors.green.shade700,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
-                      title: Text(contact.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text(contact.number, style: TextStyle(color: Colors.grey.shade600)),
+                      title: Text(
+                        contact.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        contact.number,
+                        style: TextStyle(color: Colors.grey.shade600),
+                      ),
+                      trailing: Checkbox(
+                        value: isSelected,
+                        onChanged: (value) =>
+                            _toggleContactSelection(index, value ?? false),
+                      ),
+                      dense: true,
                     );
                   },
                 ),
@@ -470,7 +756,9 @@ class _SheetsImportScreenState extends State<SheetsImportScreen> {
                     backgroundColor: Colors.green,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
               ),

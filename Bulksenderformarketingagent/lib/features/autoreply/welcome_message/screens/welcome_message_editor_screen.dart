@@ -4,6 +4,9 @@ import 'package:autoreply/features/autoreply/template/storage/autoreply_template
 import 'package:autoreply/features/autoreply/welcome_message/models/welcome_message_model.dart';
 import 'package:autoreply/features/autoreply/welcome_message/storage/welcome_message_storage.dart';
 import 'package:autoreply/features/media/services/cloudflare_upload_service.dart';
+import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
+import 'package:autoreply/features/subscription/widgets/premium_feature_dialog.dart';
 import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:flutter/material.dart';
 
@@ -23,12 +26,28 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
   final AutoReplyTemplateStorage _templateStorage = AutoReplyTemplateStorage();
   final CloudflareUploadService _uploadService = CloudflareUploadService();
   final ServerSyncService _syncService = ServerSyncService();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
   final TextEditingController _nameCtrl = TextEditingController();
 
   late AnimationController _fabPulseController;
   bool _isActive = true;
   bool _saving = false;
   final List<WelcomeMessageStep> _steps = [];
+
+  bool get _isPremiumUser =>
+      _subscriptionService.currentUserNotifier.value?.isPremium ?? false;
+
+  bool get _freeStepLimitReachedForAdd =>
+      !_isPremiumUser &&
+      _steps.length >= AppUserSubscription.freeAutoReplyLimit;
+
+  Future<void> _showAutoReplyLimitDialog() async {
+    await PremiumFeatureDialog.show(
+      context,
+      message:
+          'Free users can send only 5 auto-reply messages. Upgrade to premium for unlimited auto-replies.',
+    );
+  }
 
   @override
   void initState() {
@@ -55,7 +74,12 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
     super.dispose();
   }
 
-  void _addStep(WelcomeMessageStepType type) {
+  Future<void> _addStep(WelcomeMessageStepType type) async {
+    if (_freeStepLimitReachedForAdd) {
+      await _showAutoReplyLimitDialog();
+      return;
+    }
+
     setState(() {
       _steps.add(
         WelcomeMessageStep(
@@ -99,9 +123,9 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
 
   Future<void> _save() async {
     if (_nameCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Flow name required')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Flow name required')));
       return;
     }
     if (_steps.isEmpty) {
@@ -111,8 +135,15 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
       return;
     }
 
+    if (!_isPremiumUser &&
+        _steps.length > AppUserSubscription.freeAutoReplyLimit) {
+      await _showAutoReplyLimitDialog();
+      return;
+    }
+
     for (final step in _steps) {
-      if (step.type == WelcomeMessageStepType.text && step.text.trim().isEmpty) {
+      if (step.type == WelcomeMessageStepType.text &&
+          step.text.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Text step cannot be empty')),
         );
@@ -134,12 +165,14 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
     }
 
     final flow = WelcomeMessageFlow(
-      id: widget.existingFlow?.id ??
+      id:
+          widget.existingFlow?.id ??
           DateTime.now().millisecondsSinceEpoch.toString(),
       name: _nameCtrl.text.trim(),
       isActive: _isActive,
       steps: List<WelcomeMessageStep>.from(_steps),
-      createdAt: widget.existingFlow?.createdAt ??
+      createdAt:
+          widget.existingFlow?.createdAt ??
           DateTime.now().millisecondsSinceEpoch,
       serverId: widget.existingFlow?.serverId,
     );
@@ -152,16 +185,13 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
       _storage.addOrUpdate(flow.copyWith(serverId: serverId));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Welcome flow saved to server'),
-          backgroundColor: Colors.green,
-        ),
+        const SnackBar(content: Text('Saved'), backgroundColor: Colors.green),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Saved locally, server sync failed: $e'),
+          content: Text('Saved locally. Sync failed: $e'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -213,7 +243,9 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
             child: Text('Add Template'),
           ),
         ],
-        onSelected: _addStep,
+        onSelected: (type) {
+          _addStep(type);
+        },
         child: ScaleTransition(
           scale: _fabPulseController,
           child: Container(
@@ -248,8 +280,11 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
                   ),
                 ),
                 SizedBox(width: 8),
-                Icon(Icons.keyboard_arrow_up_rounded,
-                    color: Colors.white, size: 20),
+                Icon(
+                  Icons.keyboard_arrow_up_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
               ],
             ),
           ),
@@ -258,18 +293,13 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
-          TextField(
-            controller: _nameCtrl,
-            decoration: _input('Flow name'),
-          ),
+          TextField(controller: _nameCtrl, decoration: _input('Flow name')),
           const SizedBox(height: 12),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: _isActive,
             title: const Text('Enable this welcome flow'),
-            subtitle: const Text(
-              'Only new incoming numbers should receive it',
-            ),
+            subtitle: const Text('Only new incoming numbers should receive it'),
             onChanged: (value) => setState(() => _isActive = value),
           ),
           const SizedBox(height: 12),
@@ -349,10 +379,8 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
               decoration: _input('Media type'),
               items: WelcomeMessageMediaType.values
                   .map(
-                    (value) => DropdownMenuItem(
-                      value: value,
-                      child: Text(value.name),
-                    ),
+                    (value) =>
+                        DropdownMenuItem(value: value, child: Text(value.name)),
                   )
                   .toList(),
               onChanged: (value) {
@@ -402,8 +430,7 @@ class _WelcomeMessageEditorScreenState extends State<WelcomeMessageEditorScreen>
               onChanged: (value) {
                 if (value == null) return;
                 final template = templates.firstWhere(
-                  (item) =>
-                      item.serverId == value || item.id == value,
+                  (item) => item.serverId == value || item.id == value,
                   orElse: () => templates.first,
                 );
                 setState(() {

@@ -5,7 +5,7 @@ const String kSupportPhoneNumber = '+919137167857';
 const String kSupportPhoneDigits = '919137167857';
 const String kSupportDisplayPhoneNumber = '+91 91371 67857';
 const String kSupportWhatsappMessage =
-    'Hello, I need help with ChatsFlow Marketing.';
+    'Hello, I need help with ChatsFlow.';
 
 class AboutUsScreen extends StatelessWidget {
   const AboutUsScreen({super.key});
@@ -18,9 +18,9 @@ class AboutUsScreen extends StatelessWidget {
       accentColor: Color(0xFF00F2FE),
       sections: [
         _InfoSection(
-          heading: 'Welcome to ChatsFlow Marketing',
+          heading: 'Welcome to ChatsFlow',
           body:
-              'ChatsFlow Marketing is built to help businesses grow faster with simple WhatsApp marketing tools. We focus on making campaign sending, contact management, auto-replies, and bulk communication easy to use for every business owner.',
+              'ChatsFlow is built to help businesses grow faster with simple WhatsApp marketing tools. We focus on making campaign sending, contact management, auto-replies, and bulk communication easy to use for every business owner.',
         ),
         _InfoSection(
           heading: 'Our mission',
@@ -50,7 +50,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
         _InfoSection(
           heading: 'Information we collect',
           body:
-              'We may collect account details, login information, connected WhatsApp details, campaign history, uploaded contact data, message template data, and basic technical information required to run and improve the app.',
+              'We do not store personal chat content or private customer conversation data on our servers. Messaging works in a direct chat-to-chat flow through your connected WhatsApp session, and any contact/message content remains under your control.',
         ),
         _InfoSection(
           heading: 'Data policy',
@@ -115,7 +115,7 @@ class TermsAndConditionsScreen extends StatelessWidget {
         _InfoSection(
           heading: 'Use of service',
           body:
-              'By using ChatsFlow Marketing, you agree to use the platform only for lawful business communication and in accordance with WhatsApp policies and applicable regulations.',
+              'By using ChatsFlow, you agree to use the platform only for lawful business communication and in accordance with WhatsApp policies and applicable regulations.',
         ),
         _InfoSection(
           heading: 'Account responsibility',

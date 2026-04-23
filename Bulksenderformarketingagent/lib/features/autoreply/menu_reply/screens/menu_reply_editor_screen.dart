@@ -227,7 +227,7 @@ class _MenuReplyEditorScreenState extends State<MenuReplyEditorScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Menu reply saved to server'),
+          content: Text('Saved'),
           backgroundColor: Colors.green,
         ),
       );
@@ -235,7 +235,7 @@ class _MenuReplyEditorScreenState extends State<MenuReplyEditorScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Saved locally, server sync failed: $e'),
+          content: Text('Saved locally. Sync failed: $e'),
           backgroundColor: Colors.orange,
         ),
       );

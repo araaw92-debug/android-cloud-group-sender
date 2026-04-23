@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 class AppUserSubscription {
   static const int freeMessageLimit = 10;
+  static const int freeAutoReplyLimit = 5;
 
   final String uid;
   final String email;
@@ -14,6 +15,10 @@ class AppUserSubscription {
   final int freeMessagesUsed;
   final String subscriptionExpiresAt;
   final DateTime? premiumActivatedAt;
+  final DateTime? trialStartedAt;
+  final DateTime? trialEndsAt;
+  final bool trialOver;
+  final String trialStatusMessage;
   final String currentSessionId;
   final int sessionCount;
   final String waziperAccessToken;
@@ -35,6 +40,10 @@ class AppUserSubscription {
     required this.freeMessagesUsed,
     required this.subscriptionExpiresAt,
     required this.premiumActivatedAt,
+    required this.trialStartedAt,
+    required this.trialEndsAt,
+    required this.trialOver,
+    required this.trialStatusMessage,
     required this.currentSessionId,
     required this.sessionCount,
     required this.waziperAccessToken,
@@ -70,6 +79,11 @@ class AppUserSubscription {
       'subscriptionExpiresAt': subscriptionExpiresAt,
       if (premiumActivatedAt != null)
         'premiumActivatedAt': Timestamp.fromDate(premiumActivatedAt!),
+      if (trialStartedAt != null)
+        'trialStartedAt': Timestamp.fromDate(trialStartedAt!),
+      if (trialEndsAt != null) 'trialEndsAt': Timestamp.fromDate(trialEndsAt!),
+      'trialOver': trialOver,
+      'trialStatusMessage': trialStatusMessage,
       'currentSessionId': currentSessionId,
       'sessionCount': sessionCount,
       'waziperAccessToken': waziperAccessToken,
@@ -94,6 +108,10 @@ class AppUserSubscription {
     int? freeMessagesUsed,
     String? subscriptionExpiresAt,
     DateTime? premiumActivatedAt,
+    DateTime? trialStartedAt,
+    DateTime? trialEndsAt,
+    bool? trialOver,
+    String? trialStatusMessage,
     String? currentSessionId,
     int? sessionCount,
     String? waziperAccessToken,
@@ -113,16 +131,20 @@ class AppUserSubscription {
       status: status ?? this.status,
       totalMessagesSent: totalMessagesSent ?? this.totalMessagesSent,
       freeMessagesUsed: freeMessagesUsed ?? this.freeMessagesUsed,
-      subscriptionExpiresAt: subscriptionExpiresAt ?? this.subscriptionExpiresAt,
+      subscriptionExpiresAt:
+          subscriptionExpiresAt ?? this.subscriptionExpiresAt,
       premiumActivatedAt: premiumActivatedAt ?? this.premiumActivatedAt,
+      trialStartedAt: trialStartedAt ?? this.trialStartedAt,
+      trialEndsAt: trialEndsAt ?? this.trialEndsAt,
+      trialOver: trialOver ?? this.trialOver,
+      trialStatusMessage: trialStatusMessage ?? this.trialStatusMessage,
       currentSessionId: currentSessionId ?? this.currentSessionId,
       sessionCount: sessionCount ?? this.sessionCount,
       waziperAccessToken: waziperAccessToken ?? this.waziperAccessToken,
       waziperTeamId: waziperTeamId ?? this.waziperTeamId,
       waziperUserId: waziperUserId ?? this.waziperUserId,
       waziperUsername: waziperUsername ?? this.waziperUsername,
-      waziperProvisionedAt:
-          waziperProvisionedAt ?? this.waziperProvisionedAt,
+      waziperProvisionedAt: waziperProvisionedAt ?? this.waziperProvisionedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -152,6 +174,10 @@ class AppUserSubscription {
       freeMessagesUsed: (json['freeMessagesUsed'] as num?)?.toInt() ?? 0,
       subscriptionExpiresAt: json['subscriptionExpiresAt']?.toString() ?? '',
       premiumActivatedAt: toDate(json['premiumActivatedAt']),
+      trialStartedAt: toDate(json['trialStartedAt']),
+      trialEndsAt: toDate(json['trialEndsAt']),
+      trialOver: json['trialOver'] == true,
+      trialStatusMessage: json['trialStatusMessage']?.toString() ?? '',
       currentSessionId: json['currentSessionId']?.toString() ?? '',
       sessionCount: (json['sessionCount'] as num?)?.toInt() ?? 0,
       waziperAccessToken: json['waziperAccessToken']?.toString() ?? '',

@@ -1,4 +1,4 @@
-package com.bulksender.marketing.autoreply
+package com.bulksender.marketing
 
 import io.flutter.embedding.android.FlutterActivity
 

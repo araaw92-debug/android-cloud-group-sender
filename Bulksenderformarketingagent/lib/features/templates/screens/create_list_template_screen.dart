@@ -99,13 +99,13 @@ class _CreateListTemplateScreenState extends State<CreateListTemplateScreen> {
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('List template saved to server'), backgroundColor: Colors.green),
+        const SnackBar(content: Text('Saved'), backgroundColor: Colors.green),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('List template saved locally, server sync failed: $e'),
+          content: Text('Saved locally. Sync failed: $e'),
           backgroundColor: Colors.orange,
         ),
       );

@@ -3,6 +3,9 @@ import 'package:autoreply/data/models/button_template_model.dart';
 import 'package:autoreply/features/autoreply/keyword_reply/models/keyword_reply_model.dart';
 import 'package:autoreply/features/autoreply/keyword_reply/storage/keyword_reply_storage.dart';
 import 'package:autoreply/features/autoreply/template/storage/autoreply_template_storage.dart';
+import 'package:autoreply/features/subscription/models/app_user_subscription.dart';
+import 'package:autoreply/features/subscription/services/subscription_service.dart';
+import 'package:autoreply/features/subscription/widgets/premium_feature_dialog.dart';
 import 'package:autoreply/features/sync/services/server_sync_service.dart';
 import 'package:autoreply/features/templates/widgets/whatsapp_preview_card.dart';
 import 'package:flutter/material.dart';
@@ -13,13 +16,15 @@ class KeywordReplyEditorScreen extends StatefulWidget {
   const KeywordReplyEditorScreen({super.key, this.existingFlow});
 
   @override
-  State<KeywordReplyEditorScreen> createState() => _KeywordReplyEditorScreenState();
+  State<KeywordReplyEditorScreen> createState() =>
+      _KeywordReplyEditorScreenState();
 }
 
 class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
   final KeywordReplyStorage _storage = KeywordReplyStorage();
   final AutoReplyTemplateStorage _templateStorage = AutoReplyTemplateStorage();
   final ServerSyncService _syncService = ServerSyncService();
+  final SubscriptionService _subscriptionService = SubscriptionService.instance;
   final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _keywordCtrl = TextEditingController();
 
@@ -27,6 +32,21 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
   bool _saving = false;
   final List<KeywordReplyStep> _steps = [];
   final List<String> _keywords = [];
+
+  bool get _isPremiumUser =>
+      _subscriptionService.currentUserNotifier.value?.isPremium ?? false;
+
+  bool get _freeStepLimitReachedForAdd =>
+      !_isPremiumUser &&
+      _steps.length >= AppUserSubscription.freeAutoReplyLimit;
+
+  Future<void> _showAutoReplyLimitDialog() async {
+    await PremiumFeatureDialog.show(
+      context,
+      message:
+          'Free users can send only 5 auto-reply messages. Upgrade to premium for unlimited auto-replies.',
+    );
+  }
 
   @override
   void initState() {
@@ -66,15 +86,21 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
 
   Future<void> _save() async {
     if (_nameCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Flow name required')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Flow name required')));
       return;
     }
     if (_keywords.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Add at least one incoming keyword')),
       );
+      return;
+    }
+
+    if (!_isPremiumUser &&
+        _steps.length > AppUserSubscription.freeAutoReplyLimit) {
+      await _showAutoReplyLimitDialog();
       return;
     }
 
@@ -85,7 +111,8 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
         );
         return;
       }
-      if (step.type == KeywordReplyStepType.template && step.templateId.isEmpty) {
+      if (step.type == KeywordReplyStepType.template &&
+          step.templateId.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Select a template for template step')),
         );
@@ -94,12 +121,16 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
     }
 
     final flow = KeywordReplyFlow(
-      id: widget.existingFlow?.id ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      id:
+          widget.existingFlow?.id ??
+          DateTime.now().millisecondsSinceEpoch.toString(),
       name: _nameCtrl.text.trim(),
       isActive: _isActive,
       keywords: List<String>.from(_keywords),
       steps: List<KeywordReplyStep>.from(_steps),
-      createdAt: widget.existingFlow?.createdAt ?? DateTime.now().millisecondsSinceEpoch,
+      createdAt:
+          widget.existingFlow?.createdAt ??
+          DateTime.now().millisecondsSinceEpoch,
       serverId: widget.existingFlow?.serverId,
     );
 
@@ -111,16 +142,13 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
       _storage.addOrUpdate(flow.copyWith(serverId: serverId));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Keyword reply saved to server'),
-          backgroundColor: Colors.green,
-        ),
+        const SnackBar(content: Text('Saved'), backgroundColor: Colors.green),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Saved locally, server sync failed: $e'),
+          content: Text('Saved locally. Sync failed: $e'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -141,7 +169,9 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         title: Text(
-          widget.existingFlow == null ? 'Create Keyword Reply' : 'Edit Keyword Reply',
+          widget.existingFlow == null
+              ? 'Create Keyword Reply'
+              : 'Edit Keyword Reply',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         backgroundColor: Colors.white,
@@ -154,7 +184,11 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
+        onPressed: () async {
+          if (_freeStepLimitReachedForAdd) {
+            await _showAutoReplyLimitDialog();
+            return;
+          }
           setState(() {
             _steps.add(
               KeywordReplyStep(
@@ -197,7 +231,9 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: _IncomingPreviewBubble(
-                        text: _keywords.isEmpty ? 'Incoming keyword...' : _keywords.first,
+                        text: _keywords.isEmpty
+                            ? 'Incoming keyword...'
+                            : _keywords.first,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -205,11 +241,15 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
                       const SizedBox.shrink()
                     else if (previewStep.type == KeywordReplyStepType.text)
                       _ReplyPreviewBubble(
-                        text: previewStep.text.isEmpty ? 'Reply preview...' : previewStep.text,
+                        text: previewStep.text.isEmpty
+                            ? 'Reply preview...'
+                            : previewStep.text,
                       )
                     else
                       _TemplateReplyPreview(
-                        template: templates.cast<ButtonTemplateModel?>().firstWhere(
+                        template: templates
+                            .cast<ButtonTemplateModel?>()
+                            .firstWhere(
                               (item) =>
                                   item?.serverId == previewStep.templateId ||
                                   item?.id == previewStep.templateId,
@@ -235,7 +275,9 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
                   contentPadding: EdgeInsets.zero,
                   value: _isActive,
                   title: const Text('Enable this keyword flow'),
-                  subtitle: const Text('Trigger reply when incoming message matches keywords'),
+                  subtitle: const Text(
+                    'Trigger reply when incoming message matches keywords',
+                  ),
                   onChanged: (value) => setState(() => _isActive = value),
                 ),
                 const SizedBox(height: 12),
@@ -263,7 +305,8 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
                     children: _keywords.map((keyword) {
                       return Chip(
                         label: Text(keyword),
-                        onDeleted: () => setState(() => _keywords.remove(keyword)),
+                        onDeleted: () =>
+                            setState(() => _keywords.remove(keyword)),
                       );
                     }).toList(),
                   ),
@@ -300,7 +343,10 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
         children: [
           Row(
             children: [
-              Text('Reply Step ${index + 1}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(
+                'Reply Step ${index + 1}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
               const Spacer(),
               DropdownButton<KeywordReplyStepType>(
                 value: step.type,
@@ -348,7 +394,9 @@ class _KeywordReplyEditorScreenState extends State<KeywordReplyEditorScreen> {
               items: templates
                   .map(
                     (template) => DropdownMenuItem(
-                      value: template.serverId?.isNotEmpty == true ? template.serverId : template.id,
+                      value: template.serverId?.isNotEmpty == true
+                          ? template.serverId
+                          : template.id,
                       child: Text(template.name),
                     ),
                   )
@@ -453,7 +501,9 @@ class _TemplateReplyPreview extends StatelessWidget {
 
     return WhatsappPreviewCard(
       title: template!.title,
-      caption: template!.caption.isEmpty ? 'Template reply preview...' : template!.caption,
+      caption: template!.caption.isEmpty
+          ? 'Template reply preview...'
+          : template!.caption,
       footer: template!.footer,
       imageUrl: template!.imageUrl,
       buttons: template!.buttons,

@@ -310,7 +310,7 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Template saved to server'),
+          content: Text('Saved'),
           backgroundColor: Colors.green,
         ),
       );
@@ -318,7 +318,7 @@ class _CreateTemplateScreenState extends State<CreateTemplateScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Template saved locally, server sync failed: $e'),
+          content: Text('Saved locally. Sync failed: $e'),
           backgroundColor: Colors.orange,
         ),
       );

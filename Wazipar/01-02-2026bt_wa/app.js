@@ -100,6 +100,364 @@ async function ensureMenuReplyTables() {
     `);
 }
 
+async function ensureAndroidCampaignTables() {
+    await Common.db_query(`
+        CREATE TABLE IF NOT EXISTS sp_android_campaign_status (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            ids VARCHAR(64) NOT NULL,
+            team_id INT NOT NULL DEFAULT 0,
+            user_email VARCHAR(190) DEFAULT '',
+            campaign_name VARCHAR(255) DEFAULT '',
+            target_name VARCHAR(255) DEFAULT '',
+            target_count INT NOT NULL DEFAULT 0,
+            sent_count INT NOT NULL DEFAULT 0,
+            failed_count INT NOT NULL DEFAULT 0,
+            message_mode VARCHAR(50) DEFAULT '',
+            message_label VARCHAR(255) DEFAULT '',
+            delay_seconds INT NOT NULL DEFAULT 0,
+            instance_id VARCHAR(190) DEFAULT '',
+            status VARCHAR(50) DEFAULT 'queued',
+            meta LONGTEXT NULL,
+            items LONGTEXT NULL,
+            changed INT NOT NULL DEFAULT 0,
+            created INT NOT NULL DEFAULT 0,
+            UNIQUE KEY uniq_ids (ids),
+            KEY idx_team_created (team_id, created)
+        )
+    `);
+
+    await Common.db_query(`
+        CREATE TABLE IF NOT EXISTS sp_android_campaign_queue (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            ids VARCHAR(64) NOT NULL,
+            history_ids VARCHAR(64) NOT NULL,
+            team_id INT NOT NULL DEFAULT 0,
+            user_email VARCHAR(190) DEFAULT '',
+            campaign_name VARCHAR(255) DEFAULT '',
+            target_name VARCHAR(255) DEFAULT '',
+            target_count INT NOT NULL DEFAULT 0,
+            sent_count INT NOT NULL DEFAULT 0,
+            failed_count INT NOT NULL DEFAULT 0,
+            message_mode VARCHAR(50) DEFAULT '',
+            message_label VARCHAR(255) DEFAULT '',
+            delay_seconds INT NOT NULL DEFAULT 0,
+            instance_id VARCHAR(190) DEFAULT '',
+            current_index INT NOT NULL DEFAULT 0,
+            next_run_at INT NOT NULL DEFAULT 0,
+            status VARCHAR(50) DEFAULT 'queued',
+            payload LONGTEXT NULL,
+            recipients LONGTEXT NULL,
+            last_error LONGTEXT NULL,
+            changed INT NOT NULL DEFAULT 0,
+            created INT NOT NULL DEFAULT 0,
+            UNIQUE KEY uniq_ids (ids),
+            KEY idx_queue_status (status, next_run_at),
+            KEY idx_history_ids (history_ids)
+        )
+    `);
+}
+
+function parseJsonArray(value) {
+    if (Array.isArray(value)) {
+        return value;
+    }
+
+    if (!value) {
+        return [];
+    }
+
+    try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (error) {
+        return [];
+    }
+}
+
+function parseJsonObject(value) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        return value;
+    }
+
+    if (!value) {
+        return {};
+    }
+
+    try {
+        const parsed = JSON.parse(value);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch (error) {
+        return {};
+    }
+}
+
+async function updateQueuedCampaignHistory(queueRow, overrides = {}) {
+    const items = overrides.items ?? parseJsonArray(queueRow.recipients);
+
+    await Common.db_update('sp_android_campaign_status', [
+        {
+            sent_count: overrides.sent_count ?? queueRow.sent_count ?? 0,
+            failed_count: overrides.failed_count ?? queueRow.failed_count ?? 0,
+            status: overrides.status ?? queueRow.status ?? 'queued',
+            items: JSON.stringify(items),
+            changed: Common.time(),
+        },
+        {
+            ids: queueRow.history_ids,
+        }
+    ]);
+}
+
+async function sendQueuedCampaignRecipient(queueRow) {
+    const payload = parseJsonObject(queueRow.payload);
+    const recipients = parseJsonArray(queueRow.recipients);
+    const recipient = recipients[queueRow.current_index];
+
+    if (!recipient) {
+        throw new Error('Campaign recipient not found');
+    }
+
+    const number = `${recipient.number || ''}`.replace(/\D/g, '');
+    if (!number) {
+        throw new Error('Recipient number is invalid');
+    }
+
+    const item = {
+        team_id: queueRow.team_id,
+        caption: '',
+        media: '',
+        filename: '',
+        template: 0,
+        type: 1,
+        media_type: null,
+    };
+
+    switch (`${payload.type || ''}`.trim()) {
+        case 'template':
+            item.type = Number(payload.template_item_type || 0);
+            item.template = `${payload.template_id || ''}`.trim();
+            if (!item.type || !item.template) {
+                throw new Error('Template payload is invalid');
+            }
+            break;
+
+        case 'media':
+            item.caption = `${payload.caption || ''}`;
+            item.media = `${payload.media_url || ''}`.trim();
+            item.filename = `${payload.filename || ''}`.trim();
+            item.media_type = `${payload.media_type || ''}`.trim() || null;
+            if (!item.media) {
+                throw new Error('Media payload is missing media_url');
+            }
+            break;
+
+        case 'text':
+        default:
+            item.caption = `${payload.message || ''}`;
+            if (!item.caption.trim()) {
+                throw new Error('Text payload is missing message');
+            }
+            break;
+    }
+
+    const chatId = `${number}@s.whatsapp.net`;
+
+    return await new Promise(async (resolve, reject) => {
+        try {
+            await WAZIPER.auto_send(
+                queueRow.instance_id,
+                chatId,
+                chatId,
+                'api',
+                item,
+                false,
+                false,
+                false,
+                function (result) {
+                    if (result && result.status !== 0) {
+                        resolve(result);
+                    } else {
+                        reject(new Error(result?.message || 'Failed to send message'));
+                    }
+                }
+            );
+        } catch (error) {
+            reject(error);
+        }
+    });
+}
+
+const activeCampaignWorkers = new Set();
+let campaignWorkerTickInProgress = false;
+
+async function processQueuedCampaignRow(queueRow) {
+    if (!queueRow?.ids || activeCampaignWorkers.has(queueRow.ids)) {
+        return;
+    }
+
+    activeCampaignWorkers.add(queueRow.ids);
+
+    try {
+        const recipients = parseJsonArray(queueRow.recipients);
+        const now = Common.time();
+
+        if (!recipients.length) {
+            await Common.db_update('sp_android_campaign_queue', [
+                {
+                    status: 'failed',
+                    last_error: 'No recipients found',
+                    changed: now,
+                },
+                { ids: queueRow.ids }
+            ]);
+            await updateQueuedCampaignHistory(queueRow, {
+                status: 'failed',
+                items: [],
+            });
+            return;
+        }
+
+        if (queueRow.current_index >= recipients.length) {
+            await Common.db_update('sp_android_campaign_queue', [
+                {
+                    status: 'completed',
+                    changed: now,
+                },
+                { ids: queueRow.ids }
+            ]);
+            await updateQueuedCampaignHistory(queueRow, {
+                status: 'completed',
+                items: recipients,
+                sent_count: queueRow.sent_count,
+                failed_count: queueRow.failed_count,
+            });
+            return;
+        }
+
+        await WAZIPER.session(queueRow.instance_id, false);
+        const health = await WAZIPER.check_session_health(queueRow.instance_id);
+
+        if (!health.healthy) {
+            await Common.db_update('sp_android_campaign_queue', [
+                {
+                    status: 'queued',
+                    next_run_at: now + 15,
+                    last_error: health.reason,
+                    changed: now,
+                },
+                { ids: queueRow.ids }
+            ]);
+            return;
+        }
+
+        await Common.db_update('sp_android_campaign_queue', [
+            {
+                status: 'processing',
+                last_error: null,
+                changed: now,
+            },
+            { ids: queueRow.ids }
+        ]);
+
+        let sentCount = Number(queueRow.sent_count || 0);
+        let failedCount = Number(queueRow.failed_count || 0);
+        const currentIndex = Number(queueRow.current_index || 0);
+        const currentRecipient = recipients[currentIndex] || {};
+
+        try {
+            await sendQueuedCampaignRecipient(queueRow);
+            sentCount += 1;
+            recipients[currentIndex] = {
+                ...currentRecipient,
+                status: 'sent',
+                error: '',
+            };
+        } catch (error) {
+            failedCount += 1;
+            recipients[currentIndex] = {
+                ...currentRecipient,
+                status: 'failed',
+                error: error.message || 'Send failed',
+            };
+        }
+
+        const nextIndex = currentIndex + 1;
+        const isCompleted = nextIndex >= recipients.length;
+        const nextStatus = isCompleted ? 'completed' : 'queued';
+        const nextRunAt = isCompleted ? 0 : Common.time() + Math.max(Number(queueRow.delay_seconds || 0), 0);
+        const updatedQueueRow = {
+            ...queueRow,
+            sent_count: sentCount,
+            failed_count: failedCount,
+            status: nextStatus,
+            recipients: JSON.stringify(recipients),
+        };
+
+        await Common.db_update('sp_android_campaign_queue', [
+            {
+                sent_count: sentCount,
+                failed_count: failedCount,
+                current_index: nextIndex,
+                recipients: JSON.stringify(recipients),
+                status: nextStatus,
+                next_run_at: nextRunAt,
+                changed: Common.time(),
+            },
+            { ids: queueRow.ids }
+        ]);
+
+        await updateQueuedCampaignHistory(updatedQueueRow, {
+            status: nextStatus,
+            items: recipients,
+            sent_count: sentCount,
+            failed_count: failedCount,
+        });
+    } catch (error) {
+        await Common.db_update('sp_android_campaign_queue', [
+            {
+                status: 'queued',
+                next_run_at: Common.time() + 20,
+                last_error: error.message || 'Campaign processor failed',
+                changed: Common.time(),
+            },
+            { ids: queueRow.ids }
+        ]);
+    } finally {
+        activeCampaignWorkers.delete(queueRow.ids);
+    }
+}
+
+async function processQueuedCampaigns() {
+    if (campaignWorkerTickInProgress) {
+        return;
+    }
+
+    campaignWorkerTickInProgress = true;
+
+    try {
+        await ensureAndroidCampaignTables();
+        const now = Common.time();
+        const rows = await Common.db_query(`
+            SELECT *
+            FROM sp_android_campaign_queue
+            WHERE status IN ('queued', 'processing')
+              AND next_run_at <= ${now}
+            ORDER BY created ASC
+            LIMIT 10
+        `, false);
+
+        if (Array.isArray(rows) && rows.length) {
+            for (const row of rows) {
+                await processQueuedCampaignRow(row);
+            }
+        }
+    } catch (error) {
+        console.error('Error in queued campaign worker:', error.message);
+    } finally {
+        campaignWorkerTickInProgress = false;
+    }
+}
+
 /**
  * Static file serving configuration
  * Serves uploaded files (images, videos, documents) from the 'files' directory
@@ -1253,6 +1611,226 @@ WAZIPER.app.all('/api/sync_list_templates', WAZIPER.cors, async (req, res) => {
     }
 });
 
+WAZIPER.app.all('/api/campaigns/launch', WAZIPER.cors, async (req, res) => {
+    try {
+        await ensureAndroidCampaignTables();
+
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = `${params.access_token || ''}`.trim();
+        const instance_id = `${params.instance_id || ''}`.trim();
+        const campaign_name = `${params.campaign_name || ''}`.trim();
+        const target_name = `${params.target_name || ''}`.trim();
+        const message_mode = `${params.message_mode || ''}`.trim();
+        const message_label = `${params.message_label || ''}`.trim();
+        const user_email = `${params.user_email || ''}`.trim();
+        const delay_seconds = Math.max(Number(params.delay_seconds || 0), 0);
+        const recipients = Array.isArray(params.recipients) ? params.recipients : [];
+        const payload = params.payload && typeof params.payload === 'object' ? params.payload : {};
+
+        if (!access_token || !instance_id || !campaign_name) {
+            return res.json({
+                status: 'error',
+                message: 'access_token, instance_id and campaign_name are required'
+            });
+        }
+
+        if (!recipients.length) {
+            return res.json({
+                status: 'error',
+                message: 'At least one campaign recipient is required'
+            });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({ status: 'error', message: 'Authentication failed. Invalid access_token.' });
+        }
+
+        const session = await Common.db_get("sp_whatsapp_sessions", [
+            { instance_id: instance_id },
+            { team_id: team.id }
+        ]);
+
+        if (!session) {
+            return res.json({
+                status: 'error',
+                message: 'WhatsApp instance not found for this workspace'
+            });
+        }
+
+        const normalizedRecipients = recipients
+            .map((recipient, index) => {
+                const number = `${recipient?.number || ''}`.replace(/\D/g, '');
+                if (!number) {
+                    return null;
+                }
+
+                return {
+                    index: Number(recipient?.index || index + 1),
+                    name: `${recipient?.name || ''}`.trim(),
+                    number: number,
+                    status: 'queued',
+                    error: '',
+                };
+            })
+            .filter(Boolean);
+
+        if (!normalizedRecipients.length) {
+            return res.json({
+                status: 'error',
+                message: 'No valid recipients found in campaign payload'
+            });
+        }
+
+        const cleanPayload = {
+            type: `${payload.type || ''}`.trim(),
+        };
+
+        switch (cleanPayload.type) {
+            case 'template': {
+                const templateId = `${payload.template_id || ''}`.trim();
+                if (!templateId) {
+                    return res.json({
+                        status: 'error',
+                        message: 'template_id is required for template campaigns'
+                    });
+                }
+
+                let template = await Common.db_get("sp_whatsapp_template", [
+                    { ids: templateId },
+                    { team_id: team.id }
+                ]);
+
+                if (!template && templateId.match(/^\d+$/)) {
+                    template = await Common.db_get("sp_whatsapp_template", [
+                        { id: Number(templateId) },
+                        { team_id: team.id }
+                    ]);
+                }
+
+                if (!template) {
+                    return res.json({
+                        status: 'error',
+                        message: 'Template not found on server'
+                    });
+                }
+
+                const templateTypeMap = {
+                    1: 3,
+                    2: 2,
+                    3: 4,
+                };
+
+                cleanPayload.template_id = templateId;
+                cleanPayload.template_item_type = templateTypeMap[Number(template.type || 0)] || 0;
+
+                if (!cleanPayload.template_item_type) {
+                    return res.json({
+                        status: 'error',
+                        message: 'Template type is not supported for campaign sending'
+                    });
+                }
+                break;
+            }
+
+            case 'media':
+                cleanPayload.media_type = `${payload.media_type || ''}`.trim();
+                cleanPayload.media_url = `${payload.media_url || ''}`.trim();
+                cleanPayload.caption = `${payload.caption || ''}`;
+                cleanPayload.filename = `${payload.filename || ''}`.trim();
+                if (!cleanPayload.media_url) {
+                    return res.json({
+                        status: 'error',
+                        message: 'media_url is required for media campaigns'
+                    });
+                }
+                break;
+
+            case 'text':
+            default:
+                cleanPayload.type = 'text';
+                cleanPayload.message = `${payload.message || ''}`;
+                if (!cleanPayload.message.trim()) {
+                    return res.json({
+                        status: 'error',
+                        message: 'message is required for text campaigns'
+                    });
+                }
+                break;
+        }
+
+        const now = Common.time();
+        const historyIds = Common.makeid(24);
+        const queueIds = Common.makeid(24);
+
+        await Common.db_insert('sp_android_campaign_status', {
+            ids: historyIds,
+            team_id: team.id,
+            user_email,
+            campaign_name,
+            target_name,
+            target_count: normalizedRecipients.length,
+            sent_count: 0,
+            failed_count: 0,
+            message_mode,
+            message_label,
+            delay_seconds,
+            instance_id,
+            status: 'queued',
+            meta: JSON.stringify({
+                payload: cleanPayload,
+                queued_via: 'android_api',
+            }),
+            items: JSON.stringify(normalizedRecipients),
+            changed: now,
+            created: now,
+        });
+
+        await Common.db_insert('sp_android_campaign_queue', {
+            ids: queueIds,
+            history_ids: historyIds,
+            team_id: team.id,
+            user_email,
+            campaign_name,
+            target_name,
+            target_count: normalizedRecipients.length,
+            sent_count: 0,
+            failed_count: 0,
+            message_mode,
+            message_label,
+            delay_seconds,
+            instance_id,
+            current_index: 0,
+            next_run_at: now,
+            status: 'queued',
+            payload: JSON.stringify(cleanPayload),
+            recipients: JSON.stringify(normalizedRecipients),
+            changed: now,
+            created: now,
+        });
+
+        processQueuedCampaigns().catch(() => {});
+
+        return res.json({
+            status: 'success',
+            message: 'Campaign queued successfully',
+            data: {
+                campaign_id: historyIds,
+                queue_id: queueIds,
+                total: normalizedRecipients.length,
+                status: 'queued',
+            }
+        });
+    } catch (error) {
+        console.error('Error in /api/campaigns/launch:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
 WAZIPER.app.all('/api/welcome_messages/save', WAZIPER.cors, async (req, res) => {
     try {
         await ensureWelcomeMessageTables();
@@ -1888,6 +2466,100 @@ WAZIPER.app.all('/api/reset_instance', WAZIPER.cors, async (req, res) => {
 });
 
 /**
+ * POST/GET /api/cleanup_instances
+ * Deletes every WhatsApp instance owned by the authenticated team.
+ *
+ * Query Parameters (GET) or Body Parameters (POST):
+ * @param {string} access_token - Team authentication token (required)
+ */
+WAZIPER.app.all('/api/cleanup_instances', WAZIPER.cors, async (req, res) => {
+    try {
+        const params = req.method === 'GET' ? req.query : { ...req.query, ...req.body };
+        const access_token = params.access_token;
+
+        if (!access_token) {
+            return res.json({
+                status: 'error',
+                message: 'Missing required parameter: access_token'
+            });
+        }
+
+        const team = await Common.db_get("sp_team", [{ ids: access_token }]);
+        if (!team) {
+            return res.json({
+                status: 'error',
+                message: 'Authentication failed. Invalid access_token.'
+            });
+        }
+
+        const accounts = await Common.db_fetch("sp_accounts", [{ team_id: team.id }]);
+        const sessions = await Common.db_fetch("sp_whatsapp_sessions", [{ team_id: team.id }]);
+        const instanceIds = new Set();
+
+        if (Array.isArray(accounts)) {
+            for (const account of accounts) {
+                if (account && account.token) {
+                    instanceIds.add(account.token);
+                }
+            }
+        }
+
+        if (Array.isArray(sessions)) {
+            for (const session of sessions) {
+                if (session && session.instance_id) {
+                    instanceIds.add(session.instance_id);
+                }
+            }
+        }
+
+        const cleanedInstanceIds = [];
+        const cleanupErrors = [];
+
+        for (const instanceId of instanceIds) {
+            try {
+                await WAZIPER.logout(instanceId);
+                cleanedInstanceIds.push(instanceId);
+            } catch (cleanupError) {
+                console.error(`Error cleaning instance ${instanceId}:`, cleanupError);
+                cleanupErrors.push({
+                    instance_id: instanceId,
+                    error: cleanupError.message
+                });
+            }
+        }
+
+        await Common.db_delete("sp_whatsapp_sessions", [{ team_id: team.id }]);
+        await Common.db_delete("sp_accounts", [{ team_id: team.id }]);
+
+        for (const instanceId of instanceIds) {
+            await Common.db_delete("sp_whatsapp_autoresponder", [{ instance_id: instanceId }]);
+            await Common.db_delete("sp_whatsapp_chatbot", [{ instance_id: instanceId }]);
+            await Common.db_delete("sp_whatsapp_webhook", [{ instance_id: instanceId }]);
+        }
+
+        return res.json({
+            status: 'success',
+            message: cleanedInstanceIds.length
+                ? 'WhatsApp instances cleaned successfully'
+                : 'No WhatsApp instances found to clean',
+            data: {
+                cleaned_count: cleanedInstanceIds.length,
+                cleaned_instance_ids: cleanedInstanceIds,
+                error_count: cleanupErrors.length,
+                errors: cleanupErrors
+            }
+        });
+    } catch (error) {
+        console.error('Error in /api/cleanup_instances:', error);
+        return res.json({
+            status: 'error',
+            message: 'Internal server error',
+            error: error.message
+        });
+    }
+});
+
+/**
  * POST/GET /api/reconnect
  * Re-establish connection to WhatsApp Web without requiring QR code scan
  *
@@ -2048,6 +2720,7 @@ WAZIPER.app.use((req, res) => {
             'POST /api/set_webhook',
             'POST /api/reboot',
             'POST /api/reset_instance',
+            'POST /api/cleanup_instances',
             'POST /api/reconnect',
             'GET /instance',
             'GET /session/health',
@@ -2055,6 +2728,7 @@ WAZIPER.app.use((req, res) => {
             'GET /get_paircode',
             'GET /logout',
             'POST /api/send',
+            'POST /api/campaigns/launch',
             'POST /send_message',
             'POST /direct_send_message',
             'POST /send_template',
@@ -2084,6 +2758,7 @@ WAZIPER.server.listen(config.port, async () => {
     console.log(`   POST /api/set_webhook       - Configure webhook URL`);
     console.log(`   POST /api/reboot            - Reboot instance (logout + new QR)`);
     console.log(`   POST /api/reset_instance    - Reset with new instance ID`);
+    console.log(`   POST /api/cleanup_instances - Delete every team instance`);
     console.log(`   POST /api/reconnect         - Reconnect without QR code`);
     console.log(`   GET  /instance              - Get instance info`);
     console.log(`   GET  /session/health        - Check session health status`);
@@ -2091,6 +2766,7 @@ WAZIPER.server.listen(config.port, async () => {
     console.log(`   GET  /get_paircode          - Generate pairing code`);
     console.log(`   GET  /logout                - Logout instance`);
     console.log(`   POST /api/send              - Send message (unified)`);
+    console.log(`   POST /api/campaigns/launch  - Queue campaign in background`);
     console.log(`   POST /send_message          - Send message (queued)`);
     console.log(`   POST /direct_send_message   - Send message (direct)`);
     console.log(`   POST /send_template         - Send Business API template`);
@@ -2099,6 +2775,13 @@ WAZIPER.server.listen(config.port, async () => {
     console.log(`   GET  /reset                 - Restart server (admin)`);
     console.log(`\n🔧 Media Download: DISABLED (Fix #1 applied)`);
     console.log(`✅ All endpoints registered successfully\n`);
+
+    await ensureAndroidCampaignTables();
+    setInterval(() => {
+        processQueuedCampaigns().catch((error) => {
+            console.error('Queued campaign worker tick failed:', error.message);
+        });
+    }, 3000);
 
     /**
      * AUTO-LOAD ACTIVE SESSIONS ON STARTUP
